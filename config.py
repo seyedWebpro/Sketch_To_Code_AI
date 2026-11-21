@@ -24,16 +24,18 @@ UPLOADS_DIR = BASE_DIR / "uploads"
 UPLOADS_DIR.mkdir(exist_ok=True)
 
 def get_api_key() -> str:
-    """Returns the current API key, re-checking environment if updated."""
-    return os.getenv("GEMINI_API_KEY", GEMINI_API_KEY)
+    """Returns the current API key, stripped of whitespace and quotes."""
+    key = os.getenv("GEMINI_API_KEY", GEMINI_API_KEY)
+    if not key:
+        return ""
+    return key.strip().strip('"').strip("'")
 
 def save_api_key(api_key: str) -> None:
     """Saves or updates the GEMINI_API_KEY in the local .env file."""
     global GEMINI_API_KEY
-    GEMINI_API_KEY = api_key.strip()
+    GEMINI_API_KEY = api_key.strip().strip('"').strip("'")
     os.environ["GEMINI_API_KEY"] = GEMINI_API_KEY
     
-    # Read existing lines or create new
     lines = []
     key_found = False
     if ENV_PATH.exists():

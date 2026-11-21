@@ -22,9 +22,7 @@ def sanitize_jsx_attributes(code: str) -> str:
     - className="..." -> class="..."
     - htmlFor="..." -> for="..."
     """
-    # Replace className with class
     code = re.sub(r'\bclassName\s*=\s*', 'class=', code)
-    # Replace htmlFor with for
     code = re.sub(r'\bhtmlFor\s*=\s*', 'for=', code)
     return code
 
@@ -33,7 +31,6 @@ def fix_broken_image_sources(code: str) -> str:
     def replacer(match):
         full_tag = match.group(0)
         src = match.group(1).strip()
-        # If empty or dummy placeholder
         if not src or src in ["#", "placeholder.png", "image.png", "avatar.png", "logo.png"] or "via.placeholder.com" in src:
             tag_lower = full_tag.lower()
             chosen_url = UNSPLASH_REPLACEMENTS[-1][1]
@@ -44,7 +41,6 @@ def fix_broken_image_sources(code: str) -> str:
             return full_tag.replace(f'src="{src}"', f'src="{chosen_url}"').replace(f"src='{src}'", f"src='{chosen_url}'")
         return full_tag
 
-    # Match <img ... src="..." ...>
     code = re.sub(r'<img[^>]+src=["\']([^"\']*)["\'][^>]*>', replacer, code, flags=re.IGNORECASE)
     return code
 
@@ -52,12 +48,10 @@ def extract_html_code(raw_text: str) -> str:
     """Extracts raw HTML from LLM markdown code blocks or raw string."""
     text = raw_text.strip()
     
-    # Check for ```html ... ``` or ```xml ... ``` or ```jsx ... ``` pattern
     match = re.search(r'```(?:html|jsx|xml)?\s*(<!DOCTYPE[\s\S]*?</html>|<html[\s\S]*?</html>|<div[\s\S]*?</div>|<main[\s\S]*?</main>|[\s\S]*?)```', text, re.IGNORECASE)
     if match:
         code = match.group(1).strip()
     else:
-        # If no triple backticks, search for HTML boundaries
         html_start = text.find("<html")
         if html_start == -1:
             html_start = text.find("<!DOCTYPE")
@@ -76,20 +70,24 @@ def extract_html_code(raw_text: str) -> str:
 def convert_to_react_component(html_code: str, component_name: str = "LiveSketchApp") -> str:
     """
     Converts pure HTML code into a clean, ready-to-copy React (JSX) functional component.
+    Auto-closes void tags (input, img, br, hr) and replaces JSX attributes.
     """
-    # Extract body content if full HTML document
     body_match = re.search(r'<body[^>]*>([\s\S]*?)</body>', html_code, re.IGNORECASE)
     body_content = body_match.group(1).strip() if body_match else html_code
     
     # Strip runtime script tags from component body
     body_content = re.sub(r'<script[\s\S]*?</script>', '', body_content, flags=re.IGNORECASE).strip()
     
-    # Convert class to className
+    # Auto-close void tags for valid JSX syntax
+    void_tags = ['input', 'img', 'br', 'hr', 'meta', 'link']
+    for tag in void_tags:
+        pattern = rf'<({tag}\b[^>]*?)(?<!/)>'
+        body_content = re.sub(pattern, r'<\1 />', body_content, flags=re.IGNORECASE)
+        
+    # Convert class to className and for to htmlFor
     jsx_content = re.sub(r'\bclass\s*=\s*', 'className=', body_content)
-    # Convert for to htmlFor
     jsx_content = re.sub(r'\bfor\s*=\s*', 'htmlFor=', jsx_content)
     
-    # Indent JSX content
     indented = "\n".join("    " + line for line in jsx_content.splitlines())
     
     react_code = f"""import React, {{ useState }} from 'react';
@@ -245,7 +243,6 @@ def clean_and_enrich_code(raw_llm_code: str, title: str = "Live Generated App") 
     """
     
     if not has_html_tag:
-        # Wrap standalone fragment into complete page
         full_html = f"""<!DOCTYPE html>
 <html {html_attrs}>
 <head>
@@ -264,7 +261,6 @@ def clean_and_enrich_code(raw_llm_code: str, title: str = "Live Generated App") 
 </html>"""
         return full_html
 
-    # If already has HTML tag, enrich it
     if is_rtl and 'dir="rtl"' not in code:
         code = re.sub(r'<html([^>]*)>', r'<html\1 dir="rtl" lang="fa">', code, count=1, flags=re.IGNORECASE)
     elif not is_rtl and 'dir=' not in code:
