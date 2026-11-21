@@ -89,6 +89,17 @@ async def get_default_preview():
     mock_html = generate_offline_mock()
     return {"html": mock_html}
 
+@app.get("/api/app-config")
+async def get_app_config():
+    """Mock configuration for prototype apps."""
+    return {"theme": "dark", "locale": "fa", "version": "2.1.0", "status": "active"}
+
+@app.post("/api/auth/login-otp")
+async def mock_login_otp():
+    """Mock OTP endpoint for prototype forms."""
+    return {"success": True, "message": "کد تایید پیامکی (OTP) برای شما ارسال شد.", "code": "1234"}
+
+
 @app.post("/api/export-react")
 async def export_react(payload: ExportReactPayload):
     """Converts generated HTML code into a modular React JSX functional component."""
