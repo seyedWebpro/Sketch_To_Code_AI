@@ -83,19 +83,40 @@ uvicorn main:app --host 127.0.0.1 --port 8000 --reload
 
 ---
 
-## ۴. اجرای آزمون‌های صحت‌سنجی (Unit Tests)
+## ۴. اجرای آزمون‌های صحت‌سنجی و تست‌های E2E
 
-برای اجرای تمامی آزمون‌های ماژول‌های پردازش تصویر OpenCV، پاکسازی کد RTL، تولید دمو و اندپوئینت‌های FastAPI:
+### ۱. اجرای آزمون‌های جامع الگوریتمی و API (۱۰ مرحله‌ای):
 ```bash
-./.venv/bin/python tests/test_pipeline.py
+./.venv/bin/python tests/test_comprehensive.py
 ```
 خروجی مورد انتظار:
 ```
-✓ Camera pipeline passed: shape={'width': 800, 'height': 600}
-✓ Persian RTL & Vazirmatn injection passed
-✓ English LTR & Inter font injection passed
-✓ Offline interactive mock passed
-✓ All FastAPI endpoints successfully tested
+✓ CV Test 1: Rotated paper detection and warping passed
+✓ CV Test 2: Full-frame paper processing passed
+✓ CV Test 3: Morphological shadow removal and CLAHE passed
+✓ CV Test 4: Format flexibility and error resilience passed
+✓ Code Cleaner Test 1: JSX attribute sanitization passed
+✓ Code Cleaner Test 2: Image placeholder healing passed
+✓ Code Cleaner Test 3: React JSX component export passed
+✓ Code Cleaner Test 4: RTL/LTR typography injection passed
+✓ FastAPI Test: All 8 API endpoints & error paths verified
+✓ Storage Test: Automatic LRU file pruning passed
+🎉 ALL 10 TEST PHASES PASSED WITH ZERO ERRORS!
+```
 
-🎉 ALL TESTS PASSED SUCCESSFULLY!
+### ۲. اجرای تست‌های سرتاسری End-to-End با Playwright در مرورگر واقعی Chrome:
+```bash
+./.venv/bin/python tests/test_playwright_e2e.py
+```
+خروجی مورد انتظار:
+```
+🎭 STARTING PLAYWRIGHT E2E TEST SUITE...
+▶ Test 1: Navigating to studio & checking initial layout... (✓)
+▶ Test 2: Testing responsive viewport sizing (Mobile/Tablet/Desktop)... (✓)
+▶ Test 3: Testing Code Editor & React JSX conversion... (✓)
+▶ Test 4: Testing live in-editor code modification & iframe sync... (✓)
+▶ Test 5: Testing Sample Sketches gallery & conversion... (✓)
+▶ Test 6: Testing OpenCV inspection lightbox modal... (✓)
+▶ Test 7: Testing API key configuration modal & persistence... (✓)
+🎉 ALL 7 PLAYWRIGHT E2E TESTS COMPLETED WITH 100% SUCCESS!
 ```
