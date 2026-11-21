@@ -15,7 +15,7 @@ DEFAULT_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
 
 # Server Configuration
 HOST = os.getenv("HOST", "127.0.0.1")
-PORT = int(os.getenv("PORT", "8000"))
+PORT = int(os.getenv("PORT", "8080"))
 
 # Static and Template Directories
 STATIC_DIR = BASE_DIR / "static"

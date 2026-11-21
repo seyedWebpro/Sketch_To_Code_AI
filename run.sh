@@ -22,8 +22,8 @@ if [ ! -f "static/samples/sample_landing.png" ]; then
     ./.venv/bin/python generate_sample_sketches.py
 fi
 
-echo "🌐 سرور در حال اجراست روی: http://127.0.0.1:8000"
+echo "🌐 سرور در حال اجراست روی: http://127.0.0.1:8080"
 echo "برای بستن سرور کلیدهای CTRL+C را فشار دهید."
 echo "=========================================================="
 
-./.venv/bin/uvicorn main:app --host 127.0.0.1 --port 8000 --reload
+./.venv/bin/uvicorn main:app --host 127.0.0.1 --port 8080 --reload

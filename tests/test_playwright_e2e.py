@@ -7,7 +7,7 @@ from playwright.async_api import async_playwright, expect
 BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE_DIR))
 
-APP_URL = "http://127.0.0.1:8000"
+APP_URL = "http://127.0.0.1:8080"
 SCREENSHOT_DIR = BASE_DIR / "tests" / "screenshots"
 SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
 
