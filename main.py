@@ -1,6 +1,7 @@
 import os
 import uuid
 import json
+import glob
 from pathlib import Path
 from typing import Optional
 from fastapi import FastAPI, File, UploadFile, Form, Request, HTTPException
@@ -15,12 +16,13 @@ from config import (
     HOST, PORT, get_api_key, save_api_key, DEFAULT_MODEL
 )
 from core.camera import process_sketch_pipeline
+from core.code_cleaner import convert_to_react_component
 from core.vision_agent import generate_code_from_sketch, generate_offline_mock
 
 app = FastAPI(
     title="Sketch to Live Code AI",
     description="Live paper sketch and wireframe to interactive running web software",
-    version="2.0.0"
+    version="2.1.0"
 )
 
 # CORS Middleware
@@ -41,6 +43,20 @@ templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 class ApiKeyPayload(BaseModel):
     api_key: str
+
+class ExportReactPayload(BaseModel):
+    html: str
+    component_name: Optional[str] = "LiveSketchApp"
+
+def cleanup_old_uploads(max_files: int = 40):
+    """Keeps the uploads directory lean by pruning oldest images."""
+    try:
+        files = sorted(UPLOADS_DIR.glob("*.jpg"), key=os.path.getmtime)
+        if len(files) > max_files:
+            for old_file in files[:-max_files]:
+                old_file.unlink(missing_ok=True)
+    except Exception as e:
+        print("Upload cleanup notice:", e)
 
 @app.get("/", response_class=HTMLResponse)
 async def home(request: Request):
@@ -73,6 +89,12 @@ async def get_default_preview():
     mock_html = generate_offline_mock()
     return {"html": mock_html}
 
+@app.post("/api/export-react")
+async def export_react(payload: ExportReactPayload):
+    """Converts generated HTML code into a modular React JSX functional component."""
+    jsx = convert_to_react_component(payload.html, component_name=payload.component_name or "LiveSketchApp")
+    return {"jsx": jsx}
+
 @app.post("/api/convert")
 async def convert_sketch(
     file: UploadFile = File(...),
@@ -82,9 +104,9 @@ async def convert_sketch(
     """
     Main conversion endpoint:
     1. Reads raw sketch bytes (from webcam snapshot or file upload).
-    2. Runs OpenCV paper contour detection, perspective warp, and CLAHE enhancement.
+    2. Runs OpenCV paper contour detection, perspective warp, shadow elimination and CLAHE enhancement.
     3. Sends enhanced drawing to Gemini Vision model.
-    4. Cleans and enriches generated code (RTL, Vazirmatn font, Tailwind, Lucide, JS state).
+    4. Cleans and enriches generated code (JSX sanitization, RTL, Vazirmatn font, Tailwind, Lucide, JS state).
     5. Returns URLs for inspection and live running code.
     """
     try:
@@ -111,6 +133,9 @@ async def convert_sketch(
         # Save processed image
         with open(proc_path, "wb") as f:
             f.write(processed_bytes)
+            
+        # Periodic cleanup of old uploads
+        cleanup_old_uploads()
             
         # Send to Vision LLM
         llm_result = await generate_code_from_sketch(

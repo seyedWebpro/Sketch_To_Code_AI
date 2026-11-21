@@ -1,5 +1,5 @@
 /**
- * Sketch to Live Code AI - Client Controller
+ * Sketch to Live Code AI - Client Controller v2.1
  */
 
 // Application State
@@ -8,8 +8,12 @@ const state = {
     currentInputMode: 'webcam', // 'webcam' | 'upload'
     selectedFile: null,
     generatedHtml: '',
+    generatedReactJsx: '',
+    activeCodeTab: 'html', // 'html' | 'react'
     isProcessing: false,
-    apiKeyConfigured: false
+    apiKeyConfigured: false,
+    rawImageUrl: '',
+    procImageUrl: ''
 };
 
 // DOM Elements
@@ -59,7 +63,16 @@ const elements = {
     cvStatusBadge: document.getElementById('cvStatusBadge'),
     systemToast: document.getElementById('systemToast'),
     toastMessage: document.getElementById('toastMessage'),
-    toastIcon: document.getElementById('toastIcon')
+    toastIcon: document.getElementById('toastIcon'),
+    subtabHtml: document.getElementById('subtabHtml'),
+    subtabReact: document.getElementById('subtabReact'),
+    btnApplyCodeChanges: document.getElementById('btnApplyCodeChanges'),
+    btnZoomRaw: document.getElementById('btnZoomRaw'),
+    btnZoomProc: document.getElementById('btnZoomProc'),
+    cvLightboxModal: document.getElementById('cvLightboxModal'),
+    btnCloseCvLightbox: document.getElementById('btnCloseCvLightbox'),
+    lightboxRawImg: document.getElementById('lightboxRawImg'),
+    lightboxProcImg: document.getElementById('lightboxProcImg')
 };
 
 // Initialize Application
@@ -76,6 +89,9 @@ function showToast(message, type = 'success') {
     if (type === 'error') {
         elements.toastIcon.setAttribute('data-lucide', 'alert-circle');
         elements.toastIcon.className = 'w-4 h-4 text-rose-400';
+    } else if (type === 'info') {
+        elements.toastIcon.setAttribute('data-lucide', 'info');
+        elements.toastIcon.className = 'w-4 h-4 text-indigo-400';
     } else {
         elements.toastIcon.setAttribute('data-lucide', 'check-circle');
         elements.toastIcon.className = 'w-4 h-4 text-emerald-400';
@@ -134,7 +150,7 @@ async function startWebcam() {
 function captureWebcamFrame() {
     if (!state.webcamStream) {
         showToast('لطفاً ابتدا دوربین را فعال کنید یا عکسی بارگذاری نمایید.', 'error');
-        return null;
+        return Promise.resolve(null);
     }
     const canvas = document.createElement('canvas');
     canvas.width = elements.webcamVideo.videoWidth || 1280;
@@ -145,7 +161,7 @@ function captureWebcamFrame() {
     return new Promise((resolve) => {
         canvas.toBlob((blob) => {
             resolve(blob);
-        }, 'image/jpeg', 0.95);
+        }, 'image/jpeg', 0.94);
     });
 }
 
@@ -201,13 +217,22 @@ function setupEventListeners() {
         elements.dropZone.classList.remove('hidden');
     });
 
-    // Spacebar capture shortcut
+    // Spacebar capture & Ctrl+Enter shortcut
     document.addEventListener('keydown', (e) => {
         if (e.code === 'Space' && e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA') {
             e.preventDefault();
             if (!state.isProcessing) {
                 convertCurrentSketch();
             }
+        } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+            e.preventDefault();
+            if (!state.isProcessing) {
+                convertCurrentSketch();
+            }
+        } else if (e.key === 'Escape') {
+            elements.apiKeyModal.classList.add('hidden');
+            elements.sampleGalleryModal.classList.add('hidden');
+            elements.cvLightboxModal.classList.add('hidden');
         }
     });
 
@@ -242,14 +267,61 @@ function setupEventListeners() {
         elements.codePanel.classList.remove('hidden');
     });
 
+    // Code Editor Subtabs (HTML vs React JSX)
+    elements.subtabHtml.addEventListener('click', () => {
+        state.activeCodeTab = 'html';
+        elements.subtabHtml.className = 'px-2.5 py-1 rounded bg-indigo-600 text-white font-medium text-[11px] transition';
+        elements.subtabReact.className = 'px-2.5 py-1 rounded text-slate-400 hover:text-white font-medium text-[11px] transition';
+        elements.rawCodeTextarea.value = state.generatedHtml;
+        updateCodeBadge(state.generatedHtml);
+    });
+
+    elements.subtabReact.addEventListener('click', async () => {
+        state.activeCodeTab = 'react';
+        elements.subtabReact.className = 'px-2.5 py-1 rounded bg-indigo-600 text-white font-medium text-[11px] transition';
+        elements.subtabHtml.className = 'px-2.5 py-1 rounded text-slate-400 hover:text-white font-medium text-[11px] transition';
+        
+        if (!state.generatedReactJsx && state.generatedHtml) {
+            try {
+                const res = await fetch('/api/export-react', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ html: state.generatedHtml })
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    state.generatedReactJsx = data.jsx;
+                }
+            } catch (e) {
+                console.error(e);
+            }
+        }
+        elements.rawCodeTextarea.value = state.generatedReactJsx || state.generatedHtml;
+        updateCodeBadge(elements.rawCodeTextarea.value);
+    });
+
+    // Apply Live Code Changes button
+    elements.btnApplyCodeChanges.addEventListener('click', () => {
+        const editedCode = elements.rawCodeTextarea.value;
+        if (state.activeCodeTab === 'html') {
+            state.generatedHtml = editedCode;
+            state.generatedReactJsx = ''; // reset cached JSX
+            elements.liveFrame.srcdoc = editedCode;
+            showToast('تغییرات با موفقیت روی نرم‌افزار زنده اعمال شد!', 'success');
+        } else {
+            showToast('ویرایش مستقیم کد روی تب HTML5 اعمال می‌شود.', 'info');
+        }
+    });
+
     // Toolbar Actions
     elements.btnCopyCode.addEventListener('click', () => {
-        if (!state.generatedHtml) {
+        const textToCopy = elements.rawCodeTextarea.value || state.generatedHtml;
+        if (!textToCopy) {
             showToast('کدی برای کپی وجود ندارد', 'error');
             return;
         }
-        navigator.clipboard.writeText(state.generatedHtml);
-        showToast('کدها با موفقیت در کلیپ‌بورد کپی شد!', 'success');
+        navigator.clipboard.writeText(textToCopy);
+        showToast(state.activeCodeTab === 'react' ? 'کامپوننت React کپی شد!' : 'کدهای HTML کپی شد!', 'success');
     });
 
     elements.btnDownloadHtml.addEventListener('click', () => {
@@ -257,14 +329,19 @@ function setupEventListeners() {
             showToast('کدی برای دانلود وجود ندارد', 'error');
             return;
         }
-        const blob = new Blob([state.generatedHtml], { type: 'text/html' });
+        const isReact = state.activeCodeTab === 'react';
+        const content = isReact ? (state.generatedReactJsx || state.generatedHtml) : state.generatedHtml;
+        const filename = isReact ? 'LiveSketchApp.jsx' : 'live_sketch_app.html';
+        const mimeType = isReact ? 'text/javascript' : 'text/html';
+
+        const blob = new Blob([content], { type: mimeType });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'live_sketch_app.html';
+        a.download = filename;
         a.click();
         URL.revokeObjectURL(url);
-        showToast('فایل HTML با موفقیت دانلود شد', 'success');
+        showToast(`فایل ${filename} با موفقیت دانلود شد`, 'success');
     });
 
     elements.btnOpenNewTab.addEventListener('click', () => {
@@ -281,6 +358,18 @@ function setupEventListeners() {
 
     elements.btnSampleGallery.addEventListener('click', () => elements.sampleGalleryModal.classList.remove('hidden'));
     elements.btnCloseGalleryModal.addEventListener('click', () => elements.sampleGalleryModal.classList.add('hidden'));
+
+    // OpenCV Lightbox
+    const openLightbox = () => {
+        if (state.rawImageUrl && state.procImageUrl) {
+            elements.lightboxRawImg.src = state.rawImageUrl;
+            elements.lightboxProcImg.src = state.procImageUrl;
+            elements.cvLightboxModal.classList.remove('hidden');
+        }
+    };
+    elements.btnZoomRaw.addEventListener('click', openLightbox);
+    elements.btnZoomProc.addEventListener('click', openLightbox);
+    elements.btnCloseCvLightbox.addEventListener('click', () => elements.cvLightboxModal.classList.add('hidden'));
 
     // Sample selection
     document.querySelectorAll('.sample-card').forEach(card => {
@@ -321,7 +410,6 @@ async function convertCurrentSketch() {
     let imageBlob = null;
     
     if (state.currentInputMode === 'webcam') {
-        // Trigger visual laser animation
         elements.webcamContainer.classList.add('scanning-active');
         imageBlob = await captureWebcamFrame();
         elements.webcamContainer.classList.remove('scanning-active');
@@ -359,16 +447,19 @@ async function sendImageToApi(imageBlob) {
 
         const data = await response.json();
         
+        state.rawImageUrl = data.raw_image_url;
+        state.procImageUrl = data.processed_image_url;
+
         // Render generated HTML into Live Iframe
         renderApp(data.html);
 
-        // Update OpenCV Inspection Drawer if images provided
+        // Update OpenCV Inspection Drawer
         if (data.raw_image_url && data.processed_image_url) {
             elements.rawSnapshotThumb.src = data.raw_image_url;
             elements.processedSnapshotThumb.src = data.processed_image_url;
             elements.cvInspectionDrawer.classList.remove('hidden');
             if (data.detected_paper) {
-                elements.cvStatusBadge.textContent = 'کادر کاغذ تشخیص داده شد';
+                elements.cvStatusBadge.textContent = 'کادر کاغذ شناسایی و تراز شد';
                 elements.cvStatusBadge.className = 'text-[10px] bg-emerald-500/10 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/20';
             } else {
                 elements.cvStatusBadge.textContent = 'کادر کامل پردازش شد';
@@ -387,13 +478,21 @@ async function sendImageToApi(imageBlob) {
     }
 }
 
+function updateCodeBadge(content) {
+    const lines = content.split('\n').length;
+    elements.codeLengthBadge.textContent = `${lines} خط کد`;
+}
+
 // Render HTML in live frame and code viewer
 function renderApp(html) {
     state.generatedHtml = html;
+    state.generatedReactJsx = ''; // reset cached JSX
     elements.liveFrame.srcdoc = html;
-    elements.rawCodeTextarea.value = html;
-    const lines = html.split('\n').length;
-    elements.codeLengthBadge.textContent = `${lines} خط کد`;
+    
+    if (state.activeCodeTab === 'html') {
+        elements.rawCodeTextarea.value = html;
+        updateCodeBadge(html);
+    }
 }
 
 // Load default interactive app on startup
@@ -418,6 +517,10 @@ async function loadAndConvertSample(sampleName) {
         const res = await fetch(`/api/sample/${sampleName}`);
         if (!res.ok) throw new Error('نمونه یافت نشد');
         const data = await res.json();
+        
+        state.rawImageUrl = data.raw_image_url;
+        state.procImageUrl = data.processed_image_url;
+
         renderApp(data.html);
 
         if (data.raw_image_url && data.processed_image_url) {

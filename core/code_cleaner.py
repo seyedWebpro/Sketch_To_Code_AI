@@ -3,20 +3,61 @@ from typing import Dict, Any
 
 PERSIAN_ARABIC_REGEX = re.compile(r'[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]')
 
+UNSPLASH_REPLACEMENTS = [
+    ("avatar", "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80"),
+    ("user", "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=300&q=80"),
+    ("product", "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=800&q=80"),
+    ("hero", "https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=1200&q=80"),
+    ("dashboard", "https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=800&q=80"),
+    ("default", "https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=800&q=80")
+]
+
 def has_persian_text(text: str) -> bool:
     """Detects whether text contains Persian or Arabic characters."""
     return bool(PERSIAN_ARABIC_REGEX.search(text))
+
+def sanitize_jsx_attributes(code: str) -> str:
+    """
+    Converts common React JSX attributes produced by LLMs into valid HTML5 attributes:
+    - className="..." -> class="..."
+    - htmlFor="..." -> for="..."
+    """
+    # Replace className with class
+    code = re.sub(r'\bclassName\s*=\s*', 'class=', code)
+    # Replace htmlFor with for
+    code = re.sub(r'\bhtmlFor\s*=\s*', 'for=', code)
+    return code
+
+def fix_broken_image_sources(code: str) -> str:
+    """Replaces empty, dummy, or broken img src attributes with high quality Unsplash photos."""
+    def replacer(match):
+        full_tag = match.group(0)
+        src = match.group(1).strip()
+        # If empty or dummy placeholder
+        if not src or src in ["#", "placeholder.png", "image.png", "avatar.png", "logo.png"] or "via.placeholder.com" in src:
+            tag_lower = full_tag.lower()
+            chosen_url = UNSPLASH_REPLACEMENTS[-1][1]
+            for keyword, url in UNSPLASH_REPLACEMENTS:
+                if keyword in tag_lower:
+                    chosen_url = url
+                    break
+            return full_tag.replace(f'src="{src}"', f'src="{chosen_url}"').replace(f"src='{src}'", f"src='{chosen_url}'")
+        return full_tag
+
+    # Match <img ... src="..." ...>
+    code = re.sub(r'<img[^>]+src=["\']([^"\']*)["\'][^>]*>', replacer, code, flags=re.IGNORECASE)
+    return code
 
 def extract_html_code(raw_text: str) -> str:
     """Extracts raw HTML from LLM markdown code blocks or raw string."""
     text = raw_text.strip()
     
-    # Check for ```html ... ``` pattern
-    match = re.search(r'```(?:html)?\s*(<!DOCTYPE[\s\S]*?</html>|<html[\s\S]*?</html>|<div[\s\S]*?</div>|[\s\S]*?)```', text, re.IGNORECASE)
+    # Check for ```html ... ``` or ```xml ... ``` or ```jsx ... ``` pattern
+    match = re.search(r'```(?:html|jsx|xml)?\s*(<!DOCTYPE[\s\S]*?</html>|<html[\s\S]*?</html>|<div[\s\S]*?</div>|<main[\s\S]*?</main>|[\s\S]*?)```', text, re.IGNORECASE)
     if match:
         code = match.group(1).strip()
     else:
-        # If no triple backticks, check if it starts with <!DOCTYPE or <html
+        # If no triple backticks, search for HTML boundaries
         html_start = text.find("<html")
         if html_start == -1:
             html_start = text.find("<!DOCTYPE")
@@ -32,22 +73,52 @@ def extract_html_code(raw_text: str) -> str:
             
     return code
 
+def convert_to_react_component(html_code: str, component_name: str = "LiveSketchApp") -> str:
+    """
+    Converts pure HTML code into a clean, ready-to-copy React (JSX) functional component.
+    """
+    # Extract body content if full HTML document
+    body_match = re.search(r'<body[^>]*>([\s\S]*?)</body>', html_code, re.IGNORECASE)
+    body_content = body_match.group(1).strip() if body_match else html_code
+    
+    # Strip runtime script tags from component body
+    body_content = re.sub(r'<script[\s\S]*?</script>', '', body_content, flags=re.IGNORECASE).strip()
+    
+    # Convert class to className
+    jsx_content = re.sub(r'\bclass\s*=\s*', 'className=', body_content)
+    # Convert for to htmlFor
+    jsx_content = re.sub(r'\bfor\s*=\s*', 'htmlFor=', jsx_content)
+    
+    # Indent JSX content
+    indented = "\n".join("    " + line for line in jsx_content.splitlines())
+    
+    react_code = f"""import React, {{ useState }} from 'react';
+
+export default function {component_name}() {{
+  return (
+{indented}
+  );
+}}
+"""
+    return react_code
+
 def clean_and_enrich_code(raw_llm_code: str, title: str = "Live Generated App") -> str:
     """
     Cleans, enriches, and structures the generated HTML code:
     1. Extracts pure code from markdown blocks.
-    2. Detects Persian text and applies RTL + Vazirmatn font.
-    3. Guarantees Tailwind CSS and Lucide Icons CDN.
-    4. Ensures clean HTML5 wrapper and responsive viewport meta.
-    5. Injects interactive toast and state helpers.
+    2. Sanitizes JSX attributes into standard HTML.
+    3. Replaces broken image placeholders with real photos.
+    4. Detects Persian text and applies RTL + Vazirmatn font.
+    5. Injects Tailwind CSS, Lucide Icons, and offline fallback styles.
+    6. Injects interactive toast, form interceptors, and link guards.
     """
     code = extract_html_code(raw_llm_code)
+    code = sanitize_jsx_attributes(code)
+    code = fix_broken_image_sources(code)
+    
     is_rtl = has_persian_text(code)
     
-    # Check if code already contains full HTML structure
     has_html_tag = "<html" in code.lower()
-    has_head_tag = "<head" in code.lower()
-    has_body_tag = "<body" in code.lower()
     
     # Font & Localization snippet
     if is_rtl:
@@ -80,9 +151,21 @@ def clean_and_enrich_code(raw_llm_code: str, title: str = "Live Generated App") 
     tailwind_cdn = '<script src="https://cdn.tailwindcss.com"></script>'
     lucide_cdn = '<script src="https://unpkg.com/lucide@latest"></script>'
     
-    # Toast helper script to make any button interactively satisfy the user
+    # Fallback CSS in case CDN is slow or offline
+    fallback_css = """
+    <style>
+      /* Fallback basics */
+      * { box-sizing: border-box; }
+      body { margin: 0; padding: 0; min-height: 100vh; }
+      a { text-decoration: none; color: inherit; }
+      button { cursor: pointer; border: none; outline: none; }
+      input, textarea { outline: none; }
+    </style>
+    """
+    
+    # Interactive Toast and Sandbox Guards
     toast_runtime = """
-    <!-- Interactive Toast Runtime -->
+    <!-- Interactive Runtime and Sandbox Guards -->
     <div id="__app_toast_container" style="position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 99999; display: flex; flex-direction: column; gap: 8px; pointer-events: none;"></div>
     <script>
       window.showToast = function(message, type = 'info') {
@@ -130,17 +213,27 @@ def clean_and_enrich_code(raw_llm_code: str, title: str = "Live Generated App") 
         }, 3200);
       };
       
-      // Auto-initialize Lucide Icons if used
       document.addEventListener('DOMContentLoaded', function() {
         if (window.lucide && typeof window.lucide.createIcons === 'function') {
           window.lucide.createIcons();
         }
         
-        // Intercept all submit buttons on forms to provide instant feedback without page reload
+        // Intercept form submissions
         document.querySelectorAll('form').forEach(form => {
           form.addEventListener('submit', (e) => {
             e.preventDefault();
-            window.showToast(form.getAttribute('data-success') || (document.documentElement.dir === 'rtl' ? 'اطلاعات با موفقیت ثبت شد!' : 'Action completed successfully!'), 'success');
+            window.showToast(form.getAttribute('data-success') || (document.documentElement.dir === 'rtl' ? 'عملیات با موفقیت انجام شد!' : 'Action completed successfully!'), 'success');
+          });
+        });
+
+        // Intercept anchor clicks to keep user in preview
+        document.querySelectorAll('a').forEach(anchor => {
+          anchor.addEventListener('click', (e) => {
+            const href = anchor.getAttribute('href');
+            if (href && !href.startsWith('#')) {
+              e.preventDefault();
+              window.showToast((document.documentElement.dir === 'rtl' ? 'لینک تستی: ' : 'Test Link: ') + href, 'info');
+            }
           });
         });
       });
@@ -159,6 +252,7 @@ def clean_and_enrich_code(raw_llm_code: str, title: str = "Live Generated App") 
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{title}</title>
+    {fallback_css}
     {tailwind_cdn}
     {lucide_cdn}
     {font_head}
@@ -171,24 +265,20 @@ def clean_and_enrich_code(raw_llm_code: str, title: str = "Live Generated App") 
         return full_html
 
     # If already has HTML tag, enrich it
-    # 1. Ensure dir and lang
     if is_rtl and 'dir="rtl"' not in code:
         code = re.sub(r'<html([^>]*)>', r'<html\1 dir="rtl" lang="fa">', code, count=1, flags=re.IGNORECASE)
     elif not is_rtl and 'dir=' not in code:
         code = re.sub(r'<html([^>]*)>', r'<html\1 dir="ltr" lang="en">', code, count=1, flags=re.IGNORECASE)
         
-    # 2. Inject Tailwind CDN if missing
     if "cdn.tailwindcss.com" not in code:
         if "<head>" in code:
-            code = code.replace("<head>", f"<head>\n    {tailwind_cdn}\n    {lucide_cdn}\n    {font_head}")
+            code = code.replace("<head>", f"<head>\n    {fallback_css}\n    {tailwind_cdn}\n    {lucide_cdn}\n    {font_head}")
         else:
-            code = f"{tailwind_cdn}\n{lucide_cdn}\n{font_head}\n{code}"
+            code = f"{fallback_css}\n{tailwind_cdn}\n{lucide_cdn}\n{font_head}\n{code}"
     else:
-        # Just ensure font and lucide
         if "<head>" in code:
-            code = code.replace("<head>", f"<head>\n    {lucide_cdn}\n    {font_head}")
+            code = code.replace("<head>", f"<head>\n    {fallback_css}\n    {lucide_cdn}\n    {font_head}")
             
-    # 3. Inject toast runtime before </body>
     if "</body>" in code:
         code = code.replace("</body>", f"{toast_runtime}\n</body>")
     else:

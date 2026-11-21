@@ -41,9 +41,9 @@ def four_point_transform(image: np.ndarray, pts: np.ndarray) -> np.ndarray:
     heightB = np.sqrt(((tl[0] - bl[0]) ** 2) + ((tl[1] - bl[1]) ** 2))
     maxHeight = max(int(heightA), int(heightB))
     
-    # Ensure reasonable minimum dimensions
-    maxWidth = max(maxWidth, 400)
-    maxHeight = max(maxHeight, 400)
+    # Ensure reasonable minimum dimensions and avoid division by zero
+    maxWidth = max(maxWidth, 300)
+    maxHeight = max(maxHeight, 300)
     
     # Destination points for top-down view
     dst = np.array([
@@ -55,17 +55,18 @@ def four_point_transform(image: np.ndarray, pts: np.ndarray) -> np.ndarray:
     
     # Compute perspective transform matrix and warp image
     M = cv2.getPerspectiveTransform(rect, dst)
-    warped = cv2.warpPerspective(image, M, (maxWidth, maxHeight))
+    warped = cv2.warpPerspective(image, M, (maxWidth, maxHeight), flags=cv2.INTER_CUBIC)
     return warped
 
 def detect_paper_contour(image: np.ndarray) -> Optional[np.ndarray]:
     """
     Detects the 4-point quadrilateral contour representing the sheet of paper
-    in the camera view.
+    in the camera view, with border padding for edge-touching paper detection.
     """
     orig_h, orig_w = image.shape[:2]
-    total_area = orig_h * orig_w
-    
+    if orig_h < 20 or orig_w < 20:
+        return None
+        
     # Scale down for faster and more consistent edge detection
     target_width = 800.0
     scale = target_width / max(orig_w, 1)
@@ -73,74 +74,98 @@ def detect_paper_contour(image: np.ndarray) -> Optional[np.ndarray]:
     new_h = int(orig_h * scale)
     resized = cv2.resize(image, (new_w, new_h), interpolation=cv2.INTER_AREA)
     
+    # Add border padding so papers touching the edge can still be closed as contours
+    pad = 12
+    bordered = cv2.copyMakeBorder(resized, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=[0, 0, 0])
+    
     # Convert to grayscale
-    gray = cv2.cvtColor(resized, cv2.COLOR_BGR2GRAY)
+    gray = cv2.cvtColor(bordered, cv2.COLOR_BGR2GRAY)
     
-    # Blur to remove noise while keeping edges
-    blurred = cv2.GaussianBlur(gray, (5, 5), 0)
+    # Bilateral filter to smooth flat paper texture while preserving sharp pencil/marker lines
+    blurred = cv2.bilateralFilter(gray, 7, 50, 50)
     
-    # Multi-pass edge detection: first Canny, then adaptive threshold if needed
-    edged = cv2.Canny(blurred, 50, 150)
+    # Multi-threshold Canny edge detection
+    edged = cv2.Canny(blurred, 30, 140)
     
-    # Dilate edges slightly to close gaps
+    # Dilate edges slightly to close small gaps in the paper boundary
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
     dilated = cv2.dilate(edged, kernel, iterations=1)
     
     # Find contours
     contours, _ = cv2.findContours(dilated, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
     # Sort contours by area descending
-    contours = sorted(contours, key=cv2.contourArea, reverse=True)[:5]
+    contours = sorted(contours, key=cv2.contourArea, reverse=True)[:8]
+    
+    total_area = (new_w + 2 * pad) * (new_h + 2 * pad)
     
     for c in contours:
         area = cv2.contourArea(c)
-        # Paper must occupy at least 15% of the total frame
-        if area < (new_w * new_h * 0.15):
+        # Paper must occupy at least 12% of the frame
+        if area < (total_area * 0.12):
             continue
             
         peri = cv2.arcLength(c, True)
-        approx = cv2.approxPolyDP(c, 0.02 * peri, True)
+        approx = cv2.approxPolyDP(c, 0.025 * peri, True)
         
-        # If the contour has 4 points, we found the paper!
-        if len(approx) == 4:
-            # Scale coordinates back to original image size
-            pts = approx.reshape(4, 2).astype("float32") / scale
-            return pts
+        # Check if it has 4 points and is convex (no self-intersection)
+        if len(approx) == 4 and cv2.isContourConvex(approx):
+            pts = approx.reshape(4, 2).astype("float32")
+            # Subtract padding
+            pts[:, 0] -= pad
+            pts[:, 1] -= pad
             
+            # Check aspect ratio
+            rect = order_points(pts)
+            w = np.linalg.norm(rect[1] - rect[0])
+            h = np.linalg.norm(rect[3] - rect[0])
+            aspect_ratio = w / max(h, 1.0)
+            if 0.25 <= aspect_ratio <= 4.0:
+                # Scale coordinates back to original image size
+                pts = pts / scale
+                # Clip to original image boundaries
+                pts[:, 0] = np.clip(pts[:, 0], 0, orig_w - 1)
+                pts[:, 1] = np.clip(pts[:, 1], 0, orig_h - 1)
+                return pts
+                
     return None
 
-def apply_clahe_enhancement(image: np.ndarray) -> np.ndarray:
+def remove_shadows_and_enhance(image: np.ndarray) -> np.ndarray:
     """
-    Enhances contrast using CLAHE (Contrast Limited Adaptive Histogram Equalization)
-    to eliminate shadows and make marker/pencil strokes crisp.
+    Applies morphological background division to eliminate hand/phone shadows,
+    followed by CLAHE for maximum marker clarity.
     """
-    # Convert BGR to LAB color space
+    # Convert BGR to LAB
     lab = cv2.cvtColor(image, cv2.COLOR_BGR2LAB)
     l, a, b = cv2.split(lab)
     
-    # Apply CLAHE to L-channel (luminance)
-    clahe = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(8, 8))
-    cl = clahe.apply(l)
+    # Estimate background illumination with large morphological closing
+    bg_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (21, 21))
+    bg_l = cv2.morphologyEx(l, cv2.MORPH_CLOSE, bg_kernel)
+    
+    # Divide L by background to flatten illumination
+    divided_l = cv2.divide(l, bg_l, scale=255)
+    
+    # Apply CLAHE to divided L-channel
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+    cl = clahe.apply(divided_l)
     
     # Merge channels back
     limg = cv2.merge((cl, a, b))
     enhanced = cv2.cvtColor(limg, cv2.COLOR_LAB2BGR)
     
-    # Slight sharpening kernel to clarify handwritten text and symbols
-    kernel = np.array([
-        [0, -0.5, 0],
-        [-0.5, 3.0, -0.5],
-        [0, -0.5, 0]
-    ], dtype=np.float32)
-    sharpened = cv2.filter2D(enhanced, -1, kernel)
+    # Gentle unsharp mask to clarify pencil and pen handwriting
+    gaussian = cv2.GaussianBlur(enhanced, (0, 0), 2.0)
+    sharpened = cv2.addWeighted(enhanced, 1.35, gaussian, -0.35, 0)
+    
     return sharpened
 
 def process_sketch_pipeline(image_bytes: bytes) -> Dict[str, Any]:
     """
     End-to-end processing pipeline:
-    1. Decodes raw bytes to OpenCV image.
-    2. Detects paper borders.
+    1. Decodes raw bytes to OpenCV image (supports PNG, JPG, WEBP, RGBA).
+    2. Detects paper borders with edge-padding.
     3. Flattens perspective if corners are found.
-    4. Applies contrast enhancement and shadow removal.
+    4. Eliminates shadows with morphological division and CLAHE.
     5. Returns processed image bytes and diagnostic metadata.
     """
     # Convert bytes to numpy array
@@ -162,11 +187,11 @@ def process_sketch_pipeline(image_bytes: bytes) -> Dict[str, Any]:
         # If no strict 4-point paper is found, keep original image
         warped = image
         
-    # Apply CLAHE enhancement to make marker lines crisp
-    processed = apply_clahe_enhancement(warped)
+    # Apply shadow elimination and contrast enhancement
+    processed = remove_shadows_and_enhance(warped)
     
     # Encode processed image to JPEG
-    success, buffer = cv2.imencode(".jpg", processed, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
+    success, buffer = cv2.imencode(".jpg", processed, [int(cv2.IMWRITE_JPEG_QUALITY), 94])
     if not success:
         raise RuntimeError("Failed to encode processed image to JPEG.")
         

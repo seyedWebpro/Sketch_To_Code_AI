@@ -34,31 +34,32 @@
 <body class="h-full flex flex-col font-sans overflow-hidden bg-slate-950">
 
     <!-- Top Navigation Bar -->
-    <header class="h-16 border-b border-slate-800/80 bg-slate-900/90 backdrop-blur px-6 flex items-center justify-between z-30 shrink-0">
+    <header class="h-16 border-b border-slate-800/80 bg-slate-900/90 backdrop-blur px-4 sm:px-6 flex items-center justify-between z-30 shrink-0">
         <!-- Logo and Project Vision -->
         <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-500 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+            <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-violet-500 flex items-center justify-center shadow-lg shadow-indigo-500/20">
                 <i data-lucide="sparkles" class="w-5 h-5 text-white"></i>
             </div>
             <div>
                 <div class="flex items-center gap-2">
-                    <h1 class="text-base font-bold tracking-tight text-white">Sketch to Live Code AI</h1>
-                    <span class="px-2 py-0.5 text-[10px] font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 rounded-full">نسخه زنده ۲.۰</span>
+                    <h1 class="text-sm sm:text-base font-bold tracking-tight text-white">Sketch to Live Code AI</h1>
+                    <span class="px-2 py-0.5 text-[10px] font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 rounded-full">نسخه زنده ۲.۱</span>
                 </div>
-                <p class="text-xs text-slate-400 hidden sm:block">تبدیل اتودهای کاغذی و وایرفریم‌های دستی به وب‌سایت و رابط کاربری تعاملی</p>
+                <p class="text-xs text-slate-400 hidden md:block">تبدیل اتودهای کاغذی و وایرفریم‌های دستی به وب‌سایت و رابط کاربری تعاملی</p>
             </div>
         </div>
 
         <!-- Action Controls & API Settings -->
-        <div class="flex items-center gap-3">
+        <div class="flex items-center gap-2 sm:gap-3">
             <!-- Sample Sketches Button -->
-            <button id="btnSampleGallery" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium rounded-lg border border-slate-700 transition flex items-center gap-1.5">
+            <button id="btnSampleGallery" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium rounded-lg border border-slate-700 transition flex items-center gap-1.5 shadow-sm">
                 <i data-lucide="image" class="w-3.5 h-3.5 text-indigo-400"></i>
-                <span>اسکچ‌های نمونه</span>
+                <span class="hidden sm:inline">اسکچ‌های نمونه</span>
+                <span class="sm:hidden">نمونه‌ها</span>
             </button>
 
             <!-- API Key Configuration Button -->
-            <button id="btnOpenApiModal" class="px-3.5 py-1.5 bg-indigo-600/10 hover:bg-indigo-600/20 text-indigo-400 hover:text-indigo-300 text-xs font-semibold rounded-lg border border-indigo-500/30 transition flex items-center gap-1.5">
+            <button id="btnOpenApiModal" class="px-3.5 py-1.5 bg-indigo-600/10 hover:bg-indigo-600/20 text-indigo-400 hover:text-indigo-300 text-xs font-semibold rounded-lg border border-indigo-500/30 transition flex items-center gap-1.5 shadow-sm">
                 <i data-lucide="key" class="w-3.5 h-3.5"></i>
                 <span id="apiKeyStatusText">تنظیم کلید هوش مصنوعی</span>
             </button>
@@ -91,13 +92,13 @@
                 <video id="webcamVideo" autoplay playsinline muted class="w-full h-full object-cover"></video>
                 
                 <!-- Paper Alignment Overlay Guide -->
-                <div id="paperGuide" class="absolute inset-8 border-2 border-dashed border-indigo-400/40 rounded-xl pointer-events-none flex flex-col items-center justify-between p-4 transition-all duration-300">
-                    <span class="text-[11px] font-medium bg-slate-900/80 backdrop-blur px-3 py-1 rounded-full text-indigo-300 border border-indigo-500/30">
+                <div id="paperGuide" class="absolute inset-6 sm:inset-8 border-2 border-dashed border-indigo-400/40 rounded-xl pointer-events-none flex flex-col items-center justify-between p-3 sm:p-4 transition-all duration-300">
+                    <span class="text-[11px] font-medium bg-slate-900/80 backdrop-blur px-3 py-1 rounded-full text-indigo-300 border border-indigo-500/30 shadow">
                         📄 برگه کاغذ یا اتود خود را درون این کادر بگیرید
                     </span>
-                    <div class="flex items-center gap-2 text-[10px] text-slate-400 bg-slate-900/80 px-2.5 py-1 rounded-md">
+                    <div class="flex items-center gap-2 text-[10px] text-slate-300 bg-slate-900/80 backdrop-blur px-2.5 py-1 rounded-md border border-slate-800">
                         <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                        <span>لبه‌یابی خودکار با OpenCV فعال است</span>
+                        <span>لبه‌یابی خودکار و حذف سایه با OpenCV فعال است</span>
                     </div>
                 </div>
 
@@ -106,11 +107,11 @@
                     <div class="w-14 h-14 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center mb-3 text-slate-500">
                         <i data-lucide="camera-off" class="w-7 h-7"></i>
                     </div>
-                    <h3 class="text-sm font-bold text-slate-200 mb-1">دوربین غیرفعال است</h3>
-                    <p class="text-xs text-slate-400 mb-4 max-w-xs leading-relaxed">برای استفاده از وب‌کم، دسترسی مرورگر را تایید کرده یا دکمه فعال‌سازی را بزنید.</p>
+                    <h3 class="text-sm font-bold text-slate-200 mb-1">دوربین در دسترس نیست</h3>
+                    <p class="text-xs text-slate-400 mb-4 max-w-xs leading-relaxed">برای استفاده از وب‌کم، دسترسی مرورگر را تایید کرده یا عکسی از اسکچ خود بارگذاری کنید.</p>
                     <button id="btnStartCamera" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl transition flex items-center gap-2 shadow-lg shadow-indigo-600/20">
                         <i data-lucide="video" class="w-4 h-4"></i>
-                        فعال‌سازی دوربین
+                        تلاش مجدد برای دوربین
                     </button>
                 </div>
             </div>
@@ -129,29 +130,35 @@
                 <!-- Uploaded Preview -->
                 <div id="uploadPreviewWrapper" class="mt-3 relative rounded-xl overflow-hidden border border-slate-800 hidden">
                     <img id="uploadedImage" src="" alt="Uploaded Sketch" class="w-full max-h-56 object-contain bg-slate-950">
-                    <button id="btnClearUpload" class="absolute top-2 left-2 p-1.5 bg-slate-900/80 hover:bg-rose-600 text-white rounded-lg transition backdrop-blur">
+                    <button id="btnClearUpload" class="absolute top-2 left-2 p-1.5 bg-slate-900/80 hover:bg-rose-600 text-white rounded-lg transition backdrop-blur shadow">
                         <i data-lucide="x" class="w-4 h-4"></i>
                     </button>
                 </div>
             </div>
 
             <!-- Preprocessing Inspection Drawer (Original vs OpenCV Processed) -->
-            <div id="cvInspectionDrawer" class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3 hidden">
-                <div class="flex items-center justify-between text-xs text-slate-400 mb-2">
+            <div id="cvInspectionDrawer" class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3 hidden space-y-2">
+                <div class="flex items-center justify-between text-xs text-slate-400">
                     <span class="font-semibold text-slate-300 flex items-center gap-1.5">
                         <i data-lucide="scan" class="w-3.5 h-3.5 text-emerald-400"></i>
-                        پردازش بینایی ماشین OpenCV (تصحیح زاویه و کنتراست)
+                        پردازش بینایی ماشین OpenCV (تصحیح زاویه و حذف سایه‌ها)
                     </span>
                     <span id="cvStatusBadge" class="text-[10px] bg-emerald-500/10 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/20">کادر کاغذ شناسایی شد</span>
                 </div>
                 <div class="grid grid-cols-2 gap-2">
-                    <div>
-                        <div class="text-[10px] text-slate-500 mb-1">تصویر خام ثبت‌شده</div>
-                        <img id="rawSnapshotThumb" class="w-full h-24 object-cover rounded-lg border border-slate-800 bg-slate-900">
+                    <div class="cursor-pointer group" id="btnZoomRaw">
+                        <div class="text-[10px] text-slate-500 mb-1 flex items-center justify-between">
+                            <span>تصویر خام ثبت‌شده</span>
+                            <i data-lucide="zoom-in" class="w-3 h-3 text-slate-600 group-hover:text-indigo-400"></i>
+                        </div>
+                        <img id="rawSnapshotThumb" class="w-full h-24 object-cover rounded-lg border border-slate-800 bg-slate-900 group-hover:border-slate-700 transition">
                     </div>
-                    <div>
-                        <div class="text-[10px] text-slate-500 mb-1">تراز شده و تقویت کنتراست (CLAHE)</div>
-                        <img id="processedSnapshotThumb" class="w-full h-24 object-cover rounded-lg border border-slate-800 bg-slate-900">
+                    <div class="cursor-pointer group" id="btnZoomProc">
+                        <div class="text-[10px] text-slate-500 mb-1 flex items-center justify-between">
+                            <span>تراز شده، حذف سایه و CLAHE</span>
+                            <i data-lucide="zoom-in" class="w-3 h-3 text-slate-600 group-hover:text-indigo-400"></i>
+                        </div>
+                        <img id="processedSnapshotThumb" class="w-full h-24 object-cover rounded-lg border border-slate-800 bg-slate-900 group-hover:border-slate-700 transition">
                     </div>
                 </div>
             </div>
@@ -200,7 +207,7 @@
                     </button>
                     <button id="tabCode" class="px-3 py-1 rounded-md font-medium text-slate-400 hover:text-slate-200 transition flex items-center gap-1.5">
                         <i data-lucide="code" class="w-3.5 h-3.5"></i>
-                        کد HTML/Tailwind
+                        ویرایشگر کد
                     </button>
                 </div>
 
@@ -226,13 +233,27 @@
                     <iframe id="liveFrame" sandbox="allow-scripts allow-modals allow-same-origin" class="w-full h-full border-none"></iframe>
                 </div>
 
-                <!-- Code View Panel (Initially Hidden) -->
-                <div id="codePanel" class="w-full h-full bg-slate-950 rounded-xl p-4 overflow-hidden hidden border border-slate-800 flex flex-col">
-                    <div class="flex items-center justify-between text-xs text-slate-400 mb-2 pb-2 border-b border-slate-800">
-                        <span>خروجی کدهای مستقل HTML5 + استایل‌های Tailwind CSS</span>
-                        <span id="codeLengthBadge" class="text-indigo-400 font-mono">0 خط</span>
+                <!-- Code View & Editor Panel (Initially Hidden) -->
+                <div id="codePanel" class="w-full h-full bg-slate-950 rounded-xl p-4 overflow-hidden hidden border border-slate-800 flex flex-col space-y-3">
+                    <div class="flex items-center justify-between text-xs text-slate-400 pb-2 border-b border-slate-800">
+                        <!-- Sub-tab: HTML vs React JSX -->
+                        <div class="flex items-center gap-1 bg-slate-900 p-1 rounded-lg border border-slate-800">
+                            <button id="subtabHtml" class="px-2.5 py-1 rounded bg-indigo-600 text-white font-medium text-[11px] transition">
+                                HTML5 + Tailwind
+                            </button>
+                            <button id="subtabReact" class="px-2.5 py-1 rounded text-slate-400 hover:text-white font-medium text-[11px] transition">
+                                کامپوننت React (JSX)
+                            </button>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span id="codeLengthBadge" class="text-indigo-400 font-mono text-xs">0 خط</span>
+                            <button id="btnApplyCodeChanges" class="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs rounded-lg transition flex items-center gap-1 shadow-sm">
+                                <i data-lucide="check" class="w-3.5 h-3.5"></i>
+                                اعمال تغییرات زنده
+                            </button>
+                        </div>
                     </div>
-                    <textarea id="rawCodeTextarea" readonly class="flex-1 w-full bg-slate-900 text-slate-200 font-mono text-xs p-4 rounded-lg border border-slate-800 focus:outline-none resize-none leading-relaxed" dir="ltr"></textarea>
+                    <textarea id="rawCodeTextarea" spellcheck="false" class="flex-1 w-full bg-slate-900 text-slate-200 font-mono text-xs p-4 rounded-lg border border-slate-800 focus:outline-none focus:border-indigo-500 resize-none leading-relaxed" dir="ltr"></textarea>
                 </div>
 
                 <!-- Loading Spinner Overlay -->
@@ -319,6 +340,35 @@
                     <img src="/static/samples/sample_form.png" alt="Form Sketch" class="w-full h-32 object-cover rounded-lg mb-2 bg-slate-900 group-hover:scale-105 transition">
                     <h4 class="text-xs font-bold text-slate-200">فرم ثبت‌نام و پرداخت شتاب</h4>
                     <p class="text-[10px] text-slate-500">اینپوت‌های اختصاصی، دکمه و چک‌باکس</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 3: OpenCV Inspection Lightbox -->
+    <div id="cvLightboxModal" class="fixed inset-0 bg-slate-950/90 backdrop-blur-md z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-4xl p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="scan" class="w-5 h-5 text-emerald-400"></i>
+                    <h3 class="text-base font-bold text-white">مقایسه بزرگ‌نمایی پردازش بینایی ماشین OpenCV</h3>
+                </div>
+                <button id="btnCloseCvLightbox" class="p-1 text-slate-400 hover:text-white rounded-lg">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="space-y-1">
+                    <div class="text-xs font-semibold text-slate-400">تصویر خام دوربین:</div>
+                    <div class="rounded-xl overflow-hidden border border-slate-800 bg-slate-950">
+                        <img id="lightboxRawImg" src="" class="w-full max-h-96 object-contain">
+                    </div>
+                </div>
+                <div class="space-y-1">
+                    <div class="text-xs font-semibold text-emerald-400">تراز زاویه (Warp) + حذف سایه و کنتراست (CLAHE):</div>
+                    <div class="rounded-xl overflow-hidden border border-slate-800 bg-slate-950">
+                        <img id="lightboxProcImg" src="" class="w-full max-h-96 object-contain">
+                    </div>
                 </div>
             </div>
         </div>
