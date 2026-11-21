@@ -99,6 +99,33 @@ async def mock_login_otp():
     """Mock OTP endpoint for prototype forms."""
     return {"success": True, "message": "کد تایید پیامکی (OTP) برای شما ارسال شد.", "code": "1234"}
 
+@app.post("/api/auth/verify-otp")
+async def mock_verify_otp():
+    """Mock OTP verification endpoint for prototype forms."""
+    return {
+        "success": True,
+        "message": "ورود با موفقیت انجام شد. خوش آمدید!",
+        "user": {
+            "name": "علی محمدی",
+            "phone": "09123456789",
+            "role": "کاربر ویژه"
+        },
+        "token": "mock_jwt_token_auth_verified_98765"
+    }
+
+@app.get("/api/auth/me")
+async def mock_auth_me():
+    """Mock current user endpoint."""
+    return {
+        "authenticated": True,
+        "user": {
+            "name": "علی محمدی",
+            "phone": "09123456789",
+            "role": "کاربر ویژه"
+        }
+    }
+
+
 
 @app.post("/api/export-react")
 async def export_react(payload: ExportReactPayload):
