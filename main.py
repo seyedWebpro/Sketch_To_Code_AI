@@ -1,0 +1,187 @@
+import os
+import uuid
+import json
+from pathlib import Path
+from typing import Optional
+from fastapi import FastAPI, File, UploadFile, Form, Request, HTTPException
+from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+
+from config import (
+    BASE_DIR, STATIC_DIR, TEMPLATES_DIR, UPLOADS_DIR,
+    HOST, PORT, get_api_key, save_api_key, DEFAULT_MODEL
+)
+from core.camera import process_sketch_pipeline
+from core.vision_agent import generate_code_from_sketch, generate_offline_mock
+
+app = FastAPI(
+    title="Sketch to Live Code AI",
+    description="Live paper sketch and wireframe to interactive running web software",
+    version="2.0.0"
+)
+
+# CORS Middleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Mount Static Files and Uploads
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
+
+# Templates
+templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+
+class ApiKeyPayload(BaseModel):
+    api_key: str
+
+@app.get("/", response_class=HTMLResponse)
+async def home(request: Request):
+    """Renders the main dual-pane studio."""
+    return templates.TemplateResponse("index.html", {"request": request, "default_model": DEFAULT_MODEL})
+
+@app.get("/api/status")
+async def get_status():
+    """Checks whether the Gemini API key is configured."""
+    key = get_api_key()
+    has_key = bool(key and len(key.strip()) > 10)
+    return {
+        "status": "online",
+        "has_key": has_key,
+        "default_model": DEFAULT_MODEL
+    }
+
+@app.post("/api/save-key")
+async def set_api_key(payload: ApiKeyPayload):
+    """Saves the user-provided Gemini API key."""
+    key = payload.api_key.strip()
+    if not key:
+        raise HTTPException(status_code=400, detail="Invalid API key provided.")
+    save_api_key(key)
+    return {"success": True, "message": "API key successfully saved."}
+
+@app.get("/api/default-preview")
+async def get_default_preview():
+    """Returns the default initial app preview."""
+    mock_html = generate_offline_mock()
+    return {"html": mock_html}
+
+@app.post("/api/convert")
+async def convert_sketch(
+    file: UploadFile = File(...),
+    instruction: Optional[str] = Form(None),
+    model: Optional[str] = Form(None)
+):
+    """
+    Main conversion endpoint:
+    1. Reads raw sketch bytes (from webcam snapshot or file upload).
+    2. Runs OpenCV paper contour detection, perspective warp, and CLAHE enhancement.
+    3. Sends enhanced drawing to Gemini Vision model.
+    4. Cleans and enriches generated code (RTL, Vazirmatn font, Tailwind, Lucide, JS state).
+    5. Returns URLs for inspection and live running code.
+    """
+    try:
+        raw_bytes = await file.read()
+        if not raw_bytes:
+            raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+            
+        file_id = str(uuid.uuid4())[:8]
+        raw_filename = f"raw_{file_id}.jpg"
+        proc_filename = f"proc_{file_id}.jpg"
+        
+        raw_path = UPLOADS_DIR / raw_filename
+        proc_path = UPLOADS_DIR / proc_filename
+        
+        # Save raw image
+        with open(raw_path, "wb") as f:
+            f.write(raw_bytes)
+            
+        # Run Computer Vision Preprocessing Pipeline
+        cv_result = process_sketch_pipeline(raw_bytes)
+        processed_bytes = cv_result["processed_bytes"]
+        detected_paper = cv_result["detected_paper"]
+        
+        # Save processed image
+        with open(proc_path, "wb") as f:
+            f.write(processed_bytes)
+            
+        # Send to Vision LLM
+        llm_result = await generate_code_from_sketch(
+            image_bytes=processed_bytes,
+            custom_instruction=instruction or "",
+            model_name=model or DEFAULT_MODEL
+        )
+        
+        return {
+            "success": True,
+            "html": llm_result["html"],
+            "model_used": llm_result.get("model_used", DEFAULT_MODEL),
+            "message": llm_result.get("message", "کد با موفقیت تولید شد."),
+            "detected_paper": detected_paper,
+            "raw_image_url": f"/uploads/{raw_filename}",
+            "processed_image_url": f"/uploads/{proc_filename}",
+            "original_shape": cv_result["original_shape"],
+            "processed_shape": cv_result["processed_shape"]
+        }
+        
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/sample/{sample_name}")
+async def get_sample_conversion(sample_name: str):
+    """Loads a pre-packaged sample sketch, processes it and returns live code."""
+    valid_samples = ["landing", "dashboard", "form"]
+    if sample_name not in valid_samples:
+        raise HTTPException(status_code=404, detail="Sample not found.")
+        
+    sample_file = STATIC_DIR / "samples" / f"sample_{sample_name}.png"
+    if not sample_file.exists():
+        raise HTTPException(status_code=404, detail="Sample file missing on disk.")
+        
+    with open(sample_file, "rb") as f:
+        sample_bytes = f.read()
+        
+    file_id = f"sample_{sample_name}"
+    raw_filename = f"raw_{file_id}.jpg"
+    proc_filename = f"proc_{file_id}.jpg"
+    
+    raw_path = UPLOADS_DIR / raw_filename
+    proc_path = UPLOADS_DIR / proc_filename
+    
+    with open(raw_path, "wb") as f:
+        f.write(sample_bytes)
+        
+    cv_result = process_sketch_pipeline(sample_bytes)
+    processed_bytes = cv_result["processed_bytes"]
+    
+    with open(proc_path, "wb") as f:
+        f.write(processed_bytes)
+        
+    llm_result = await generate_code_from_sketch(
+        image_bytes=processed_bytes,
+        custom_instruction=f"Sample {sample_name} wireframe",
+        model_name=DEFAULT_MODEL
+    )
+    
+    return {
+        "success": True,
+        "html": llm_result["html"],
+        "model_used": llm_result.get("model_used", DEFAULT_MODEL),
+        "message": f"اتود نمونه {sample_name} با موفقیت پردازش شد.",
+        "detected_paper": cv_result["detected_paper"],
+        "raw_image_url": f"/uploads/{raw_filename}",
+        "processed_image_url": f"/uploads/{proc_filename}"
+    }
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("main:app", host=HOST, port=PORT, reload=True)

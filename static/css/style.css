@@ -1,0 +1,76 @@
+/* Custom Styles for Sketch to Live Code AI */
+
+body {
+    font-family: 'Vazirmatn', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    user-select: none;
+}
+
+/* Custom Scrollbars */
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+::-webkit-scrollbar-track {
+    background: #020617;
+}
+
+::-webkit-scrollbar-thumb {
+    background: #1e293b;
+    border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: #334155;
+}
+
+/* Viewport Sizing Transitions */
+#frameWrapper {
+    transition: width 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.viewport-desktop {
+    width: 100% !important;
+}
+
+.viewport-tablet {
+    width: 768px !important;
+    max-width: 100%;
+}
+
+.viewport-mobile {
+    width: 375px !important;
+    max-width: 100%;
+}
+
+/* Scanning Laser Animation on Paper Guide */
+@keyframes laserSweep {
+    0% {
+        top: 0%;
+        opacity: 0.8;
+    }
+    50% {
+        opacity: 1;
+    }
+    100% {
+        top: 100%;
+        opacity: 0.8;
+    }
+}
+
+.scanning-active #paperGuide::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, transparent, #6366f1, #a855f7, transparent);
+    box-shadow: 0 0 15px #6366f1;
+    animation: laserSweep 1.8s ease-in-out infinite;
+}
+
+/* Pulsing outline for detected paper */
+.paper-detected #paperGuide {
+    border-color: #10b981 !important;
+    box-shadow: inset 0 0 20px rgba(16, 185, 129, 0.2);
+}
