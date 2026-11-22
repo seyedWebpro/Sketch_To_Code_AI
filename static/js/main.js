@@ -368,6 +368,11 @@ function setupEventListeners() {
     elements.btnApplyCodeChanges.addEventListener('click', () => {
         const editedCode = elements.rawCodeTextarea.value;
         if (state.activeCodeTab === 'html') {
+            if (state.generatedHtml && state.generatedHtml !== editedCode) {
+                state.history.push(state.generatedHtml);
+                if (state.history.length > state.maxHistory) state.history.shift();
+                if (elements.btnUndoRefine) elements.btnUndoRefine.disabled = false;
+            }
             state.generatedHtml = editedCode;
             state.generatedReactJsx = ''; // reset cached JSX
             elements.liveFrame.srcdoc = editedCode;
@@ -495,6 +500,7 @@ function showUploadedPreview(file) {
 
 // Convert Sketch to Code
 async function convertCurrentSketch() {
+    if (state.isProcessing) return;
     let imageBlob = null;
     
     if (state.currentInputMode === 'webcam') {

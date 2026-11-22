@@ -26,37 +26,41 @@ def order_points(pts: np.ndarray) -> np.ndarray:
 def four_point_transform(image: np.ndarray, pts: np.ndarray) -> np.ndarray:
     """
     Applies perspective transformation to obtain a top-down, flattened view
-    of the detected paper rectangle.
+    of the detected paper rectangle. Falls back safely if coordinates are collinear or degenerate.
     """
-    rect = order_points(pts)
-    (tl, tr, br, bl) = rect
-    
-    # Compute width of new image
-    widthA = np.sqrt(((br[0] - bl[0]) ** 2) + ((br[1] - bl[1]) ** 2))
-    widthB = np.sqrt(((tr[0] - tl[0]) ** 2) + ((tr[1] - tl[1]) ** 2))
-    maxWidth = max(int(widthA), int(widthB))
-    
-    # Compute height of new image
-    heightA = np.sqrt(((tr[0] - br[0]) ** 2) + ((tr[1] - br[1]) ** 2))
-    heightB = np.sqrt(((tl[0] - bl[0]) ** 2) + ((tl[1] - bl[1]) ** 2))
-    maxHeight = max(int(heightA), int(heightB))
-    
-    # Ensure reasonable minimum dimensions and avoid division by zero
-    maxWidth = max(maxWidth, 300)
-    maxHeight = max(maxHeight, 300)
-    
-    # Destination points for top-down view
-    dst = np.array([
-        [0, 0],
-        [maxWidth - 1, 0],
-        [maxWidth - 1, maxHeight - 1],
-        [0, maxHeight - 1]
-    ], dtype="float32")
-    
-    # Compute perspective transform matrix and warp image
-    M = cv2.getPerspectiveTransform(rect, dst)
-    warped = cv2.warpPerspective(image, M, (maxWidth, maxHeight), flags=cv2.INTER_CUBIC)
-    return warped
+    try:
+        rect = order_points(pts)
+        (tl, tr, br, bl) = rect
+        
+        # Compute width of new image
+        widthA = np.sqrt(((br[0] - bl[0]) ** 2) + ((br[1] - bl[1]) ** 2))
+        widthB = np.sqrt(((tr[0] - tl[0]) ** 2) + ((tr[1] - tl[1]) ** 2))
+        maxWidth = max(int(widthA), int(widthB))
+        
+        # Compute height of new image
+        heightA = np.sqrt(((tr[0] - br[0]) ** 2) + ((tr[1] - br[1]) ** 2))
+        heightB = np.sqrt(((tl[0] - bl[0]) ** 2) + ((tl[1] - bl[1]) ** 2))
+        maxHeight = max(int(heightA), int(heightB))
+        
+        # Ensure reasonable minimum dimensions and avoid division by zero
+        maxWidth = max(maxWidth, 300)
+        maxHeight = max(maxHeight, 300)
+        
+        # Destination points for top-down view
+        dst = np.array([
+            [0, 0],
+            [maxWidth - 1, 0],
+            [maxWidth - 1, maxHeight - 1],
+            [0, maxHeight - 1]
+        ], dtype="float32")
+        
+        # Compute perspective transform matrix and warp image
+        M = cv2.getPerspectiveTransform(rect, dst)
+        warped = cv2.warpPerspective(image, M, (maxWidth, maxHeight), flags=cv2.INTER_CUBIC)
+        return warped
+    except Exception:
+        # Fall back to original image if transform matrix is singular or invalid
+        return image
 
 def detect_paper_contour(image: np.ndarray) -> Optional[np.ndarray]:
     """
@@ -137,30 +141,50 @@ def compute_image_sharpness(image: np.ndarray) -> float:
     - >= 70.0: Sharp and clear for OCR and Vision models
     """
     if len(image.shape) == 3:
-        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        if image.shape[2] == 4:
+            gray = cv2.cvtColor(image, cv2.COLOR_BGRA2GRAY)
+        else:
+            gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     else:
         gray = image
+        
     variance = cv2.Laplacian(gray, cv2.CV_64F).var()
+    if np.isnan(variance) or np.isinf(variance):
+        return 0.0
     return float(variance)
 
 def remove_shadows_and_enhance(image: np.ndarray) -> np.ndarray:
     """
     Applies morphological background division to eliminate hand/phone shadows,
-    followed by CLAHE for maximum marker clarity.
+    followed by CLAHE for maximum marker clarity. Handles all channel configurations and small images.
     """
+    # Normalize input image to 3-channel BGR
+    if len(image.shape) == 2:
+        image = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+    elif image.shape[2] == 4:
+        image = cv2.cvtColor(image, cv2.COLOR_BGRA2BGR)
+        
+    h, w = image.shape[:2]
+    if h < 5 or w < 5:
+        return image
+
     # Convert BGR to LAB
     lab = cv2.cvtColor(image, cv2.COLOR_BGR2LAB)
     l, a, b = cv2.split(lab)
     
-    # Estimate background illumination with large morphological closing
-    bg_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (21, 21))
+    # Estimate background illumination with adaptive morphological closing
+    kw = min(21, max(3, (w // 8) * 2 + 1))
+    kh = min(21, max(3, (h // 8) * 2 + 1))
+    bg_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (kw, kh))
     bg_l = cv2.morphologyEx(l, cv2.MORPH_CLOSE, bg_kernel)
     
     # Divide L by background to flatten illumination
     divided_l = cv2.divide(l, bg_l, scale=255)
     
-    # Apply CLAHE to divided L-channel
-    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+    # Apply CLAHE to divided L-channel with adaptive grid size
+    grid_w = max(1, min(8, w // 4))
+    grid_h = max(1, min(8, h // 4))
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(grid_w, grid_h))
     cl = clahe.apply(divided_l)
     
     # Merge channels back

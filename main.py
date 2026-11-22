@@ -179,7 +179,10 @@ async def convert_sketch(
     try:
         raw_bytes = await file.read()
         if not raw_bytes:
-            raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+            raise HTTPException(status_code=400, detail="فایل ارسالی خالی است.")
+            
+        if len(raw_bytes) > 25 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="حجم تصویر ارسالی بیش از حد مجاز (۲۵ مگابایت) است.")
             
         file_id = str(uuid.uuid4())[:8]
         raw_filename = f"raw_{file_id}.jpg"
@@ -193,7 +196,11 @@ async def convert_sketch(
             f.write(raw_bytes)
             
         # Run Computer Vision Preprocessing Pipeline
-        cv_result = process_sketch_pipeline(raw_bytes)
+        try:
+            cv_result = process_sketch_pipeline(raw_bytes)
+        except ValueError as ve:
+            raise HTTPException(status_code=400, detail=f"فایل انتخاب شده تصویر معتبری نیست: {str(ve)}")
+            
         processed_bytes = cv_result["processed_bytes"]
         detected_paper = cv_result["detected_paper"]
         
@@ -225,6 +232,8 @@ async def convert_sketch(
             "is_blurry": cv_result.get("is_blurry", False)
         }
         
+    except HTTPException:
+        raise
     except Exception as e:
         import traceback
         traceback.print_exc()

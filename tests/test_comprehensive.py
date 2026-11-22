@@ -28,7 +28,7 @@ from core.code_cleaner import (
     fix_broken_image_sources,
     convert_to_react_component
 )
-from core.vision_agent import generate_offline_mock, refine_existing_code
+from core.vision_agent import generate_offline_mock, refine_existing_code, extract_gemini_text_safely, apply_offline_mock_patch
 from main import app, cleanup_old_uploads, UPLOADS_DIR
 import httpx
 
@@ -109,6 +109,30 @@ def test_cv_sharpness_detection():
     assert blurry_score < 70.0, "Blurred drawing should fall below 70.0 sharpness threshold"
     print(f"✓ CV Test 5: Laplacian sharpness detection passed (Sharp: {sharp_score:.1f}, Blurry: {blurry_score:.1f})")
 
+def test_cv_extreme_cases():
+    """Tests extreme dimensions, grayscale/BGRA enhance, and degenerate transform points."""
+    # 1. Tiny 8x8 image
+    tiny = np.ones((8, 8, 3), dtype=np.uint8) * 200
+    res_tiny = remove_shadows_and_enhance(tiny)
+    assert res_tiny.shape == tiny.shape
+    
+    # 2. Extreme aspect ratio 1000x15
+    strip = np.ones((15, 1000, 3), dtype=np.uint8) * 180
+    res_strip = remove_shadows_and_enhance(strip)
+    assert res_strip.shape == strip.shape
+
+    # 3. Grayscale input to remove_shadows_and_enhance
+    gray = np.ones((100, 100), dtype=np.uint8) * 128
+    res_gray = remove_shadows_and_enhance(gray)
+    assert res_gray.shape == (100, 100, 3)
+
+    # 4. Degenerate collinear points for perspective transform
+    collinear_pts = np.array([[10, 10], [50, 10], [100, 10], [150, 10]], dtype="float32")
+    warped_safe = four_point_transform(tiny, collinear_pts)
+    assert warped_safe is not None
+
+    print("✓ CV Test 6: Extreme dimensions, grayscale input and degenerate coordinates passed")
+
 # ==========================================
 # 2. Code Cleaner, Sanitizer & React Export Tests
 # ==========================================
@@ -160,7 +184,48 @@ def test_localstorage_persistence_engine():
     assert "saveFormInputs" in enriched, "Must contain auto-save function"
     assert "restoreFormInputs" in enriched, "Must contain restore function"
     assert "showToast" in enriched, "Must contain user toast notification"
+    assert "safeStore" in enriched, "Must contain sandbox safeStore wrapper"
     print("✓ Code Cleaner Test 5: Isolated LocalStorage persistence engine passed")
+
+def test_gemini_safe_response_parser():
+    """Tests resilience of response parser with empty, blocked, or valid candidates."""
+    # 1. Valid response
+    valid_resp = {"candidates": [{"content": {"parts": [{"text": "<h1>Hello</h1>"}]}}]}
+    assert extract_gemini_text_safely(valid_resp) == "<h1>Hello</h1>"
+
+    # 2. Blocked by safety filter (no content or parts)
+    blocked_resp = {"candidates": [{"finishReason": "SAFETY"}]}
+    assert extract_gemini_text_safely(blocked_resp) is None
+
+    # 3. Empty candidates list
+    empty_resp = {"candidates": []}
+    assert extract_gemini_text_safely(empty_resp) is None
+
+    # 4. Completely malformed json
+    assert extract_gemini_text_safely({}) is None
+    print("✓ Vision Agent Test 1: Gemini response safety parser resilience passed")
+
+async def test_refine_offline_smart_heuristics():
+    """Tests conversational offline smart heuristics for color, theme, and new components."""
+    base_html = "<html><body><form><button class='bg-indigo-600'>ثبت</button></form></body></html>"
+    
+    # 1. Color change to rose/red
+    res_red = await refine_existing_code(base_html, "دکمه را قرمز کن")
+    assert "rose-600" in res_red["html"]
+
+    # 2. Add input field to form
+    res_input = await refine_existing_code(base_html, "یک فیلد به فرم اضافه کن")
+    assert "<input" in res_input["html"]
+
+    # 3. Add button to form
+    res_btn = await refine_existing_code(base_html, "یک دکمه جدید اضافه کن")
+    assert "دکمه افزوده شده" in res_btn["html"]
+
+    # 4. Dark mode theme
+    res_dark = await refine_existing_code("<div class='bg-slate-50'>Content</div>", "حالت تاریک")
+    assert "bg-slate-950" in res_dark["html"]
+    
+    print("✓ Vision Agent Test 2: Offline smart patching heuristics passed")
 
 # ==========================================
 # 3. FastAPI Endpoints & Integration Tests
@@ -247,7 +312,15 @@ async def test_fastapi_full_endpoints():
             assert "processed_image_url" in data
             assert "sharpness_score" in data
 
-    print("✓ FastAPI Test: All 10 API endpoints & error paths verified")
+        # 11. Error handling: Corrupted / invalid file upload
+        res = await client.post("/api/convert", files={"file": ("corrupt.bin", b"this is not an image at all", "application/octet-stream")})
+        assert res.status_code == 400
+
+        # 12. Error handling: Empty file upload
+        res = await client.post("/api/convert", files={"file": ("empty.jpg", b"", "image/jpeg")})
+        assert res.status_code == 400
+
+    print("✓ FastAPI Test: All 12 API endpoints & edge-case error paths verified")
 
 # ==========================================
 # 4. Storage & Pruning Routine Tests
@@ -280,12 +353,15 @@ if __name__ == "__main__":
     test_cv_shadow_removal()
     test_cv_various_formats()
     test_cv_sharpness_detection()
+    test_cv_extreme_cases()
     test_jsx_sanitization()
     test_image_placeholder_replacement()
     test_react_export_generator()
     test_rtl_and_ltr_pipeline()
     test_localstorage_persistence_engine()
+    test_gemini_safe_response_parser()
+    asyncio.run(test_refine_offline_smart_heuristics())
     asyncio.run(test_fastapi_full_endpoints())
     test_storage_cleanup()
     print("=" * 65)
-    print("🎉 ALL 12 TEST PHASES PASSED WITH ZERO ERRORS!\n")
+    print("🎉 ALL 15 TEST PHASES PASSED WITH ZERO ERRORS!\n")

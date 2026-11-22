@@ -211,22 +211,39 @@ def clean_and_enrich_code(raw_llm_code: str, title: str = "Live Generated App") 
         }, 3200);
       };
       
-      // Isolated LocalStorage Persistence Engine
+      // Isolated LocalStorage Persistence Engine with Sandbox Safety
       (function() {
         const STORAGE_PREFIX = '__app_proto_state_';
+        let memFallback = {};
+        
+        const safeStore = {
+          get: function(key) {
+            try { return localStorage.getItem(key); } catch(e) { return memFallback[key] || null; }
+          },
+          set: function(key, val) {
+            try { localStorage.setItem(key, val); } catch(e) { memFallback[key] = val; }
+          },
+          remove: function(key) {
+            try { localStorage.removeItem(key); } catch(e) { delete memFallback[key]; }
+          }
+        };
         
         function saveFormInputs() {
           try {
             document.querySelectorAll('input, textarea, select').forEach((el, index) => {
               const key = el.name || el.id || ('input_' + index);
-              if (el.type === 'checkbox' || el.type === 'radio') {
-                localStorage.setItem(STORAGE_PREFIX + key, el.checked ? '1' : '0');
+              if (el.type === 'radio') {
+                if (el.checked) {
+                  safeStore.set(STORAGE_PREFIX + (el.name || key), el.value);
+                }
+              } else if (el.type === 'checkbox') {
+                safeStore.set(STORAGE_PREFIX + key, el.checked ? '1' : '0');
               } else {
-                localStorage.setItem(STORAGE_PREFIX + key, el.value);
+                safeStore.set(STORAGE_PREFIX + key, el.value);
               }
             });
           } catch (e) {
-            console.warn('LocalStorage error:', e);
+            console.warn('Persistence save error:', e);
           }
         }
 
@@ -234,17 +251,24 @@ def clean_and_enrich_code(raw_llm_code: str, title: str = "Live Generated App") 
           try {
             document.querySelectorAll('input, textarea, select').forEach((el, index) => {
               const key = el.name || el.id || ('input_' + index);
-              const saved = localStorage.getItem(STORAGE_PREFIX + key);
-              if (saved !== null) {
-                if (el.type === 'checkbox' || el.type === 'radio') {
-                  el.checked = saved === '1';
-                } else {
-                  el.value = saved;
+              if (el.type === 'radio') {
+                const savedVal = safeStore.get(STORAGE_PREFIX + (el.name || key));
+                if (savedVal !== null) {
+                  el.checked = (el.value === savedVal);
+                }
+              } else {
+                const saved = safeStore.get(STORAGE_PREFIX + key);
+                if (saved !== null) {
+                  if (el.type === 'checkbox') {
+                    el.checked = saved === '1';
+                  } else {
+                    el.value = saved;
+                  }
                 }
               }
             });
           } catch (e) {
-            console.warn('LocalStorage restore error:', e);
+            console.warn('Persistence restore error:', e);
           }
         }
 
@@ -258,12 +282,18 @@ def clean_and_enrich_code(raw_llm_code: str, title: str = "Live Generated App") 
             window.lucide.createIcons();
           }
           
-          // Intercept form submissions
+          // Intercept form submissions & resets
           document.querySelectorAll('form').forEach(form => {
             form.addEventListener('submit', (e) => {
               e.preventDefault();
               saveFormInputs();
               window.showToast(form.getAttribute('data-success') || (document.documentElement.dir === 'rtl' ? 'اطلاعات در حافظه مرورگر ذخیره گردید!' : 'Data successfully saved to local storage!'), 'success');
+            });
+            form.addEventListener('reset', () => {
+              form.querySelectorAll('input, textarea, select').forEach((el, index) => {
+                const key = el.name || el.id || ('input_' + index);
+                safeStore.remove(STORAGE_PREFIX + (el.name || key));
+              });
             });
           });
 

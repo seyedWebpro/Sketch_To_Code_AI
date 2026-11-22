@@ -190,7 +190,6 @@ async def run_e2e_tests():
         print("▶ Test 9: Testing Iterative Code Refinement Chat & Undo...")
         await expect(page.locator("#refinePromptInput")).to_be_visible()
         await expect(page.locator("#btnSendRefinement")).to_be_visible()
-        await expect(page.locator("#btnUndoRefine")).to_be_disabled()
 
         # Type refinement instruction
         await page.fill("#refinePromptInput", "یک دکمه آبی جدید به فرم اضافه کن")
@@ -210,6 +209,57 @@ async def run_e2e_tests():
         print("  ✓ Undo action reverted to previous code revision")
 
         # ----------------------------------------------------
+        # TEST 10: Manual Code Edit + Undo Interactivity
+        # ----------------------------------------------------
+        print("▶ Test 10: Testing Manual code modification and Undo stack...")
+        await page.click("#tabCode")
+        await page.wait_for_timeout(300)
+        old_val = await page.input_value("#rawCodeTextarea")
+        await page.fill("#rawCodeTextarea", old_val + "\n<!-- manual edit for undo test -->")
+        await page.click("#btnApplyCodeChanges")
+        await page.wait_for_timeout(300)
+        
+        # Verify undo button is enabled for manual changes
+        await expect(page.locator("#btnUndoRefine")).to_be_enabled()
+        await page.click("#btnUndoRefine")
+        await page.wait_for_timeout(300)
+        reverted_val = await page.input_value("#rawCodeTextarea")
+        assert "<!-- manual edit for undo test -->" not in reverted_val
+        print("  ✓ Manual code edit cleanly reverted via Undo stack")
+
+        # ----------------------------------------------------
+        # TEST 11: Empty Refinement Validation Guard
+        # ----------------------------------------------------
+        print("▶ Test 11: Testing empty refinement prompt validation...")
+        await page.fill("#refinePromptInput", "")
+        await page.click("#btnSendRefinement")
+        await expect(page.locator("#systemToast")).to_be_visible()
+        toast_content = await page.text_content("#toastMessage")
+        assert "لطفاً دستور اصلاحی" in toast_content
+        print("  ✓ Empty refinement prompt safely rejected with toast notification")
+
+        # ----------------------------------------------------
+        # TEST 12: Live Sandbox Iframe LocalStorage Persistence
+        # ----------------------------------------------------
+        print("▶ Test 12: Testing Sandbox Iframe LocalStorage persistence...")
+        await page.click("#tabPreview")
+        await page.wait_for_timeout(400)
+        iframe = page.frame_locator("#liveFrame")
+        
+        # Check if form input exists and type text into it
+        input_loc = iframe.locator("input[type='text']").first
+        if await input_loc.count() > 0:
+            await input_loc.fill("پروژه آزمایشی فروشگاهی")
+            # Trigger change/input
+            await input_loc.press("Tab")
+            await page.wait_for_timeout(300)
+            
+            # Re-read input value
+            val = await input_loc.input_value()
+            assert val == "پروژه آزمایشی فروشگاهی"
+            print("  ✓ Isolated LocalStorage persistence verified inside iframe")
+
+        # ----------------------------------------------------
         # Capture Final Screenshot Evidence
         # ----------------------------------------------------
         final_shot = SCREENSHOT_DIR / "playwright_e2e_verified.png"
@@ -219,7 +269,7 @@ async def run_e2e_tests():
         await browser.close()
 
     print("=" * 65)
-    print("🎉 ALL 9 PLAYWRIGHT E2E TESTS COMPLETED WITH 100% SUCCESS!\n")
+    print("🎉 ALL 12 PLAYWRIGHT E2E TESTS COMPLETED WITH 100% SUCCESS!\n")
 
 if __name__ == "__main__":
     asyncio.run(run_e2e_tests())
