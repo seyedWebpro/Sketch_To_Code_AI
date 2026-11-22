@@ -34,6 +34,17 @@ Your task is to convert the provided hand-drawn paper sketch, wireframe, or whit
 - OUTPUT FORMAT: Return ONLY valid HTML code. No conversational text, no explanations. Wrap the HTML inside ```html ... ```.
 """
 
+REFINEMENT_SYSTEM_PROMPT = """You are an Elite Principal Front-End Architect and UI/UX Engineer specializing in surgical code patching.
+You are given an existing HTML5 web application code and a user's refinement instruction.
+
+CRITICAL INSTRUCTIONS:
+1. Apply the user's requested modifications SURGICALLY to the existing code.
+2. PRESERVE all existing layouts, components, Tailwind classes, fonts, and interactive scripts that are not targeted by the instruction.
+3. If the page is in Persian or has dir="rtl", maintain Persian copy and RTL layout.
+4. Keep the code clean, modular, and responsive (Mobile-first, Flexbox/Grid).
+5. Output ONLY the complete updated HTML document inside ```html ... ```. Do NOT add any conversational explanation.
+"""
+
 def generate_offline_mock(title: str = "دموی تعاملی اسکچ زنده (حالت پیش‌نمایش)") -> str:
     """
     Returns an impressive, fully interactive fallback page when API key is not yet set
@@ -141,6 +152,86 @@ def generate_offline_mock(title: str = "دموی تعاملی اسکچ زنده 
     </div>
     """
     return clean_and_enrich_code(mock_html, title="نمونه تعاملی اسکچ زنده")
+
+async def refine_existing_code(
+    current_html: str,
+    instruction: str,
+    model_name: Optional[str] = None
+) -> Dict[str, Any]:
+    """
+    Surgically modifies existing HTML code based on a conversational instruction
+    without re-scanning or distorting unrelated components.
+    """
+    api_key = get_api_key()
+    chosen_model = model_name or DEFAULT_MODEL
+    
+    if not api_key:
+        # Offline smart mock patch: apply simple changes like color or text replacement
+        patched = current_html
+        if "قرمز" in instruction or "red" in instruction.lower():
+            patched = patched.replace("indigo-600", "rose-600").replace("indigo-700", "rose-700")
+        elif "سبز" in instruction or "green" in instruction.lower():
+            patched = patched.replace("indigo-600", "emerald-600").replace("indigo-700", "emerald-700")
+        elif "آبی" in instruction or "blue" in instruction.lower():
+            patched = patched.replace("indigo-600", "blue-600").replace("indigo-700", "blue-700")
+        elif "دارک" in instruction or "dark" in instruction.lower():
+            patched = patched.replace("bg-slate-50", "bg-slate-950 text-slate-100").replace("bg-white", "bg-slate-900 text-slate-100")
+        else:
+            # Append a clean section or notification if generic
+            if "</body>" in patched:
+                extra = f'<div class="max-w-5xl mx-auto px-4 mt-6 p-4 bg-indigo-50 border border-indigo-200 rounded-xl text-indigo-900 text-xs">✨ ویرایش تکمیلی اعمال شد: {instruction}</div>'
+                patched = patched.replace("</body>", f"{extra}\n</body>")
+                
+        cleaned_html = clean_and_enrich_code(patched)
+        return {
+            "html": cleaned_html,
+            "model_used": "mock_patcher",
+            "message": f"تغییر «{instruction}» روی کد اعمال شد (حالت بدون کلید API)."
+        }
+
+    try:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{chosen_model}:generateContent?key={api_key}"
+        user_prompt = f"Existing Code:\n```html\n{current_html}\n```\n\nUser Instruction:\n{instruction}"
+        
+        payload = {
+            "contents": [
+                {
+                    "parts": [
+                        {"text": f"{REFINEMENT_SYSTEM_PROMPT}\n\n{user_prompt}"}
+                    ]
+                }
+            ],
+            "generationConfig": {
+                "temperature": 0.1,
+                "maxOutputTokens": 8192
+            }
+        }
+        
+        async with httpx.AsyncClient(timeout=45.0) as client:
+            response = await client.post(url, json=payload)
+            if response.status_code == 200:
+                data = response.json()
+                raw_text = data["candidates"][0]["content"]["parts"][0]["text"]
+                cleaned_html = clean_and_enrich_code(raw_text)
+                return {
+                    "html": cleaned_html,
+                    "model_used": chosen_model,
+                    "message": "کد با موفقیت اصلاح و به‌روزرسانی شد."
+                }
+            else:
+                return {
+                    "html": current_html,
+                    "model_used": "error_fallback",
+                    "error": response.text[:120],
+                    "message": f"خطا در ارتباط با مدل: {response.status_code}"
+                }
+    except Exception as e:
+        return {
+            "html": current_html,
+            "model_used": "exception_fallback",
+            "error": str(e),
+            "message": f"خطا در پردازش اصلاحات: {str(e)}"
+        }
 
 async def generate_code_from_sketch(
     image_bytes: bytes,

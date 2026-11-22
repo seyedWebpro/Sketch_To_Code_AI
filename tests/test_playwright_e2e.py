@@ -169,6 +169,47 @@ async def run_e2e_tests():
         print("  ✓ API key saved and status indicator updated to green")
 
         # ----------------------------------------------------
+        # TEST 8: Camera Selector & Anti-Shake Countdown Toggle
+        # ----------------------------------------------------
+        print("▶ Test 8: Testing Camera Selector and countdown controls...")
+        await expect(page.locator("#cameraSelect")).to_be_visible()
+        await expect(page.locator("#chkCountdown")).to_be_visible()
+        is_countdown_checked = await page.is_checked("#chkCountdown")
+        assert is_countdown_checked is True, "Anti-shake countdown should be checked by default"
+        
+        # Toggle countdown off and on
+        await page.uncheck("#chkCountdown")
+        assert await page.is_checked("#chkCountdown") is False
+        await page.check("#chkCountdown")
+        assert await page.is_checked("#chkCountdown") is True
+        print("  ✓ Camera controls and countdown toggle verified")
+
+        # ----------------------------------------------------
+        # TEST 9: Iterative Refinement Chat & Undo
+        # ----------------------------------------------------
+        print("▶ Test 9: Testing Iterative Code Refinement Chat & Undo...")
+        await expect(page.locator("#refinePromptInput")).to_be_visible()
+        await expect(page.locator("#btnSendRefinement")).to_be_visible()
+        await expect(page.locator("#btnUndoRefine")).to_be_disabled()
+
+        # Type refinement instruction
+        await page.fill("#refinePromptInput", "یک دکمه آبی جدید به فرم اضافه کن")
+        await page.click("#btnSendRefinement")
+        
+        # Wait for loading overlay
+        await page.wait_for_selector("#loadingOverlay", state="hidden", timeout=15000)
+        
+        # After refinement, Undo button must be enabled
+        await expect(page.locator("#btnUndoRefine")).to_be_enabled()
+        print("  ✓ Code refinement applied and Undo button enabled")
+
+        # Click Undo
+        await page.click("#btnUndoRefine")
+        await page.wait_for_timeout(400)
+        await expect(page.locator("#systemToast")).to_be_visible()
+        print("  ✓ Undo action reverted to previous code revision")
+
+        # ----------------------------------------------------
         # Capture Final Screenshot Evidence
         # ----------------------------------------------------
         final_shot = SCREENSHOT_DIR / "playwright_e2e_verified.png"
@@ -178,7 +219,7 @@ async def run_e2e_tests():
         await browser.close()
 
     print("=" * 65)
-    print("🎉 ALL 7 PLAYWRIGHT E2E TESTS COMPLETED WITH 100% SUCCESS!\n")
+    print("🎉 ALL 9 PLAYWRIGHT E2E TESTS COMPLETED WITH 100% SUCCESS!\n")
 
 if __name__ == "__main__":
     asyncio.run(run_e2e_tests())

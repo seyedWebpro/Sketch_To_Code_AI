@@ -129,6 +129,20 @@ def detect_paper_contour(image: np.ndarray) -> Optional[np.ndarray]:
                 
     return None
 
+def compute_image_sharpness(image: np.ndarray) -> float:
+    """
+    Computes image sharpness using the variance of the Laplacian operator.
+    Higher value means sharper edges.
+    - < 70.0: Blurry (motion blur / out of focus)
+    - >= 70.0: Sharp and clear for OCR and Vision models
+    """
+    if len(image.shape) == 3:
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    else:
+        gray = image
+    variance = cv2.Laplacian(gray, cv2.CV_64F).var()
+    return float(variance)
+
 def remove_shadows_and_enhance(image: np.ndarray) -> np.ndarray:
     """
     Applies morphological background division to eliminate hand/phone shadows,
@@ -187,6 +201,10 @@ def process_sketch_pipeline(image_bytes: bytes) -> Dict[str, Any]:
         # If no strict 4-point paper is found, keep original image
         warped = image
         
+    # Measure frame sharpness to prevent motion-blurred captures
+    sharpness_score = compute_image_sharpness(warped)
+    is_blurry = sharpness_score < 70.0
+
     # Apply shadow elimination and contrast enhancement
     processed = remove_shadows_and_enhance(warped)
     
@@ -200,6 +218,8 @@ def process_sketch_pipeline(image_bytes: bytes) -> Dict[str, Any]:
     return {
         "processed_bytes": buffer.tobytes(),
         "detected_paper": detected_paper,
+        "sharpness_score": round(sharpness_score, 1),
+        "is_blurry": is_blurry,
         "original_shape": {"width": orig_w, "height": orig_h},
         "processed_shape": {"width": proc_w, "height": proc_h}
     }

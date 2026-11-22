@@ -17,7 +17,8 @@ from core.camera import (
     detect_paper_contour,
     order_points,
     four_point_transform,
-    remove_shadows_and_enhance
+    remove_shadows_and_enhance,
+    compute_image_sharpness
 )
 from core.code_cleaner import (
     clean_and_enrich_code,
@@ -27,7 +28,7 @@ from core.code_cleaner import (
     fix_broken_image_sources,
     convert_to_react_component
 )
-from core.vision_agent import generate_offline_mock
+from core.vision_agent import generate_offline_mock, refine_existing_code
 from main import app, cleanup_old_uploads, UPLOADS_DIR
 import httpx
 
@@ -92,6 +93,22 @@ def test_cv_various_formats():
         
     print("✓ CV Test 4: Format flexibility and error resilience passed")
 
+def test_cv_sharpness_detection():
+    """Tests Laplacian variance sharpness calculation for blurry vs sharp frames."""
+    # Create sharp image with high-contrast text and edges
+    sharp_img = np.zeros((300, 300), dtype=np.uint8)
+    cv2.putText(sharp_img, "SHARP SKETCH", (20, 150), cv2.FONT_HERSHEY_SIMPLEX, 1.2, 255, 3)
+    sharp_score = compute_image_sharpness(sharp_img)
+    
+    # Create blurry image by applying strong Gaussian blur
+    blurry_img = cv2.GaussianBlur(sharp_img, (31, 31), 10)
+    blurry_score = compute_image_sharpness(blurry_img)
+    
+    assert sharp_score > blurry_score, "Sharp image score must be higher than blurry"
+    assert sharp_score > 70.0, "Sharp drawing should exceed 70.0 sharpness threshold"
+    assert blurry_score < 70.0, "Blurred drawing should fall below 70.0 sharpness threshold"
+    print(f"✓ CV Test 5: Laplacian sharpness detection passed (Sharp: {sharp_score:.1f}, Blurry: {blurry_score:.1f})")
+
 # ==========================================
 # 2. Code Cleaner, Sanitizer & React Export Tests
 # ==========================================
@@ -136,6 +153,15 @@ def test_rtl_and_ltr_pipeline():
     assert 'Inter' in en_code
     print("✓ Code Cleaner Test 4: RTL/LTR typography injection passed")
 
+def test_localstorage_persistence_engine():
+    """Tests isolated LocalStorage persistence script injection in generated code."""
+    enriched = clean_and_enrich_code("<div><form><input name='fullname' /><button>ارسال</button></form></div>")
+    assert "__app_proto_state_" in enriched, "Must contain isolated localStorage prefix"
+    assert "saveFormInputs" in enriched, "Must contain auto-save function"
+    assert "restoreFormInputs" in enriched, "Must contain restore function"
+    assert "showToast" in enriched, "Must contain user toast notification"
+    print("✓ Code Cleaner Test 5: Isolated LocalStorage persistence engine passed")
+
 # ==========================================
 # 3. FastAPI Endpoints & Integration Tests
 # ==========================================
@@ -162,7 +188,36 @@ async def test_fastapi_full_endpoints():
         assert res.status_code == 200
         assert "export default function" in res.json()["jsx"]
 
-        # 5. All 3 sample sketch endpoints
+        # 5. Iterative Refinement Endpoint (/api/refine)
+        sample_html = "<div class='bg-white'><button class='bg-blue-600'>کلیک کنید</button></div>"
+        res = await client.post("/api/refine", json={
+            "current_html": sample_html,
+            "instruction": "رنگ دکمه را سبز کن و متن را به تایید تغییر بده"
+        })
+        assert res.status_code == 200
+        refine_data = res.json()
+        assert refine_data["success"] is True
+        assert "html" in refine_data
+        assert len(refine_data["html"]) > 10
+
+        # Refinement error handling: 400 for empty instruction
+        res = await client.post("/api/refine", json={"current_html": sample_html, "instruction": ""})
+        assert res.status_code == 400
+
+        # 6. Mock Auth Endpoints
+        res = await client.post("/api/auth/login-otp", json={"phone": "09121112233"})
+        assert res.status_code == 200
+        assert res.json()["success"] is True
+
+        res = await client.post("/api/auth/verify-otp", json={"phone": "09121112233", "otp": "12345"})
+        assert res.status_code == 200
+        assert "token" in res.json()
+
+        res = await client.get("/api/auth/me")
+        assert res.status_code == 200
+        assert res.json()["authenticated"] is True
+
+        # 7. All 3 sample sketch endpoints
         for sample in ["landing", "dashboard", "form"]:
             res = await client.get(f"/api/sample/{sample}")
             assert res.status_code == 200
@@ -171,15 +226,15 @@ async def test_fastapi_full_endpoints():
             assert "html" in data
             assert "processed_image_url" in data
 
-        # 6. Error handling: 404 for unknown sample
+        # 8. Error handling: 404 for unknown sample
         res = await client.get("/api/sample/unknown_xyz")
         assert res.status_code == 404
 
-        # 7. Error handling: 400 for empty API key
+        # 9. Error handling: 400 for empty API key
         res = await client.post("/api/save-key", json={"api_key": ""})
         assert res.status_code == 400
 
-        # 8. Multipart File Upload Convert
+        # 10. Multipart File Upload Convert
         sample_file = BASE_DIR / "static/samples/sample_landing.png"
         with open(sample_file, "rb") as f:
             files = {"file": ("sketch.png", f.read(), "image/png")}
@@ -190,8 +245,9 @@ async def test_fastapi_full_endpoints():
             assert "html" in data
             assert "raw_image_url" in data
             assert "processed_image_url" in data
+            assert "sharpness_score" in data
 
-    print("✓ FastAPI Test: All 8 API endpoints & error paths verified")
+    print("✓ FastAPI Test: All 10 API endpoints & error paths verified")
 
 # ==========================================
 # 4. Storage & Pruning Routine Tests
@@ -223,11 +279,13 @@ if __name__ == "__main__":
     test_cv_edge_touching_paper()
     test_cv_shadow_removal()
     test_cv_various_formats()
+    test_cv_sharpness_detection()
     test_jsx_sanitization()
     test_image_placeholder_replacement()
     test_react_export_generator()
     test_rtl_and_ltr_pipeline()
+    test_localstorage_persistence_engine()
     asyncio.run(test_fastapi_full_endpoints())
     test_storage_cleanup()
     print("=" * 65)
-    print("🎉 ALL 10 TEST PHASES PASSED WITH ZERO ERRORS!\n")
+    print("🎉 ALL 12 TEST PHASES PASSED WITH ZERO ERRORS!\n")

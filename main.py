@@ -17,7 +17,7 @@ from config import (
 )
 from core.camera import process_sketch_pipeline
 from core.code_cleaner import convert_to_react_component
-from core.vision_agent import generate_code_from_sketch, generate_offline_mock
+from core.vision_agent import generate_code_from_sketch, generate_offline_mock, refine_existing_code
 
 app = FastAPI(
     title="Sketch to Live Code AI",
@@ -47,6 +47,11 @@ class ApiKeyPayload(BaseModel):
 class ExportReactPayload(BaseModel):
     html: str
     component_name: Optional[str] = "LiveSketchApp"
+
+class RefinePayload(BaseModel):
+    current_html: str
+    instruction: str
+    model: Optional[str] = None
 
 def cleanup_old_uploads(max_files: int = 40):
     """Keeps the uploads directory lean by pruning oldest images."""
@@ -133,6 +138,30 @@ async def export_react(payload: ExportReactPayload):
     jsx = convert_to_react_component(payload.html, component_name=payload.component_name or "LiveSketchApp")
     return {"jsx": jsx}
 
+@app.post("/api/refine")
+async def refine_code_endpoint(payload: RefinePayload):
+    """
+    Surgically modifies existing code without rescanning the image,
+    preserving all existing styling, layout, and functionality.
+    """
+    if not payload.instruction.strip():
+        raise HTTPException(status_code=400, detail="دستور تغییرات نمی‌تواند خالی باشد.")
+    if not payload.current_html.strip():
+        raise HTTPException(status_code=400, detail="کد اولیه برای اعمال تغییرات وجود ندارد.")
+        
+    result = await refine_existing_code(
+        current_html=payload.current_html,
+        instruction=payload.instruction.strip(),
+        model_name=payload.model or DEFAULT_MODEL
+    )
+    
+    return {
+        "success": True,
+        "html": result["html"],
+        "model_used": result.get("model_used", DEFAULT_MODEL),
+        "message": result.get("message", "تغییرات با موفقیت روی کد اعمال شد.")
+    }
+
 @app.post("/api/convert")
 async def convert_sketch(
     file: UploadFile = File(...),
@@ -191,7 +220,9 @@ async def convert_sketch(
             "raw_image_url": f"/uploads/{raw_filename}",
             "processed_image_url": f"/uploads/{proc_filename}",
             "original_shape": cv_result["original_shape"],
-            "processed_shape": cv_result["processed_shape"]
+            "processed_shape": cv_result["processed_shape"],
+            "sharpness_score": cv_result.get("sharpness_score", 0.0),
+            "is_blurry": cv_result.get("is_blurry", False)
         }
         
     except Exception as e:

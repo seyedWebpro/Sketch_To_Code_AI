@@ -86,11 +86,33 @@
                 </div>
             </div>
 
+            <!-- Camera Selector and Anti-shake Controls -->
+            <div id="cameraControlsBar" class="flex items-center justify-between text-xs px-1">
+                <div class="flex items-center gap-2 flex-1 max-w-xs">
+                    <i data-lucide="video" class="w-4 h-4 text-indigo-400 shrink-0"></i>
+                    <select id="cameraSelect" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1 text-[11px] text-slate-300 focus:outline-none focus:border-indigo-500">
+                        <option value="">در حال بررسی وب‌کم‌ها...</option>
+                    </select>
+                </div>
+                <label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-slate-400 select-none">
+                    <input type="checkbox" id="chkCountdown" checked class="rounded border-slate-700 text-indigo-600 focus:ring-0">
+                    <span>تایمر ۳ ثانیه‌ای ضدلرزش</span>
+                </label>
+            </div>
+
             <!-- Webcam View Container -->
             <div id="webcamContainer" class="relative rounded-2xl overflow-hidden bg-slate-950 border border-slate-800 aspect-video flex items-center justify-center group shadow-xl">
                 <!-- Video Element -->
                 <video id="webcamVideo" autoplay playsinline muted class="w-full h-full object-cover"></video>
                 
+                <!-- Countdown Overlay for Anti-shake -->
+                <div id="countdownOverlay" class="absolute inset-0 bg-slate-950/75 backdrop-blur-sm flex flex-col items-center justify-center hidden z-20">
+                    <div id="countdownNumber" class="text-7xl font-black text-indigo-400 animate-bounce">3</div>
+                    <div class="text-xs text-slate-200 mt-2 font-medium bg-slate-900/80 px-3 py-1 rounded-full border border-slate-700">
+                        📄 لطفاً کاغذ را ثابت نگه دارید...
+                    </div>
+                </div>
+
                 <!-- Paper Alignment Overlay Guide -->
                 <div id="paperGuide" class="absolute inset-6 sm:inset-8 border-2 border-dashed border-indigo-400/40 rounded-xl pointer-events-none flex flex-col items-center justify-between p-3 sm:p-4 transition-all duration-300">
                     <span class="text-[11px] font-medium bg-slate-900/80 backdrop-blur px-3 py-1 rounded-full text-indigo-300 border border-indigo-500/30 shadow">
@@ -269,6 +291,21 @@
                         <p id="loadingStatusText" class="text-xs text-slate-400">تشخیص پرسپکتیو کاغذ و استخراج کامپوننت‌ها با Gemini Flash</p>
                     </div>
                 </div>
+            </div>
+
+            <!-- Refinement Chat Bar (Iterative Surgical Code Patching) -->
+            <div class="p-3 bg-slate-900/90 border-t border-slate-800/80 flex items-center gap-2 shrink-0">
+                <div class="relative flex-1">
+                    <input type="text" id="refinePromptInput" placeholder="چت اصلاحی روی کد زنده (مثال: دکمه را فیروزه‌ای کن، یا فرم نظرات اضافه کن)..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition">
+                    <i data-lucide="sparkles" class="w-4 h-4 text-indigo-400 absolute left-3 top-2.5"></i>
+                </div>
+                <button id="btnSendRefinement" class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs rounded-xl transition flex items-center gap-1.5 shadow-sm active:scale-95">
+                    <i data-lucide="send" class="w-3.5 h-3.5 rotate-180"></i>
+                    <span>اعمال تغییرات</span>
+                </button>
+                <button id="btnUndoRefine" title="بازگشت به نسخه قبل (Undo)" class="p-2.5 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white rounded-xl border border-slate-700/60 transition disabled:opacity-30 disabled:cursor-not-allowed" disabled>
+                    <i data-lucide="undo-2" class="w-4 h-4"></i>
+                </button>
             </div>
         </section>
     </main>

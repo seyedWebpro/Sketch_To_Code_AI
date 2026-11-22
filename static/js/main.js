@@ -7,9 +7,12 @@ const state = {
     webcamStream: null,
     currentInputMode: 'webcam', // 'webcam' | 'upload'
     selectedFile: null,
+    selectedCameraId: '',
     generatedHtml: '',
     generatedReactJsx: '',
     activeCodeTab: 'html', // 'html' | 'react'
+    history: [], // For iterative refinement Undo stack
+    maxHistory: 15,
     isProcessing: false,
     apiKeyConfigured: false,
     rawImageUrl: '',
@@ -23,6 +26,10 @@ const elements = {
     uploadContainer: document.getElementById('uploadContainer'),
     cameraOffline: document.getElementById('cameraOffline'),
     btnStartCamera: document.getElementById('btnStartCamera'),
+    cameraSelect: document.getElementById('cameraSelect'),
+    chkCountdown: document.getElementById('chkCountdown'),
+    countdownOverlay: document.getElementById('countdownOverlay'),
+    countdownNumber: document.getElementById('countdownNumber'),
     tabWebcam: document.getElementById('tabWebcam'),
     tabUpload: document.getElementById('tabUpload'),
     dropZone: document.getElementById('dropZone'),
@@ -39,6 +46,9 @@ const elements = {
     codeLengthBadge: document.getElementById('codeLengthBadge'),
     loadingOverlay: document.getElementById('loadingOverlay'),
     loadingStatusText: document.getElementById('loadingStatusText'),
+    refinePromptInput: document.getElementById('refinePromptInput'),
+    btnSendRefinement: document.getElementById('btnSendRefinement'),
+    btnUndoRefine: document.getElementById('btnUndoRefine'),
     btnViewDesktop: document.getElementById('btnViewDesktop'),
     btnViewTablet: document.getElementById('btnViewTablet'),
     btnViewMobile: document.getElementById('btnViewMobile'),
@@ -123,27 +133,81 @@ async function checkApiStatus() {
     }
 }
 
-// Start Webcam Feed
-async function startWebcam() {
+// Enumerate and Populate Available Cameras
+async function populateCameraDevices() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+    try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const videoDevices = devices.filter(d => d.kind === 'videoinput');
+        if (elements.cameraSelect) {
+            elements.cameraSelect.innerHTML = '';
+            if (videoDevices.length === 0) {
+                const opt = document.createElement('option');
+                opt.value = '';
+                opt.textContent = 'دوربینی یافت نشد';
+                elements.cameraSelect.appendChild(opt);
+                return;
+            }
+            videoDevices.forEach((device, index) => {
+                const opt = document.createElement('option');
+                opt.value = device.deviceId;
+                opt.textContent = device.label || `وب‌کم ${index + 1}`;
+                if (state.selectedCameraId === device.deviceId || (!state.selectedCameraId && index === 0)) {
+                    opt.selected = true;
+                }
+                elements.cameraSelect.appendChild(opt);
+            });
+        }
+    } catch (err) {
+        console.warn('Error enumerating video devices:', err);
+    }
+}
+
+// Start Webcam Feed with optional deviceId
+async function startWebcam(deviceId = null) {
     try {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
             throw new Error('Webcam not supported in browser');
         }
-        const stream = await navigator.mediaDevices.getUserMedia({
-            video: {
-                width: { ideal: 1280 },
-                height: { ideal: 720 },
-                facingMode: 'user'
-            },
+
+        // Stop existing active tracks
+        if (state.webcamStream) {
+            state.webcamStream.getTracks().forEach(track => track.stop());
+        }
+
+        const constraints = {
+            video: deviceId 
+                ? { deviceId: { exact: deviceId } } 
+                : { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
             audio: false
-        });
+        };
+
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
         state.webcamStream = stream;
         elements.webcamVideo.srcObject = stream;
         elements.cameraOffline.classList.add('hidden');
+
+        // Refresh camera list with granted permissions (labels now available)
+        await populateCameraDevices();
+
     } catch (err) {
         console.warn('Could not access webcam:', err);
         elements.cameraOffline.classList.remove('hidden');
     }
+}
+
+// 3-Second Anti-Shake Countdown Animation
+async function runCountdown(seconds = 3) {
+    if (!elements.countdownOverlay || !elements.countdownNumber) return;
+    elements.countdownOverlay.classList.remove('hidden');
+    for (let s = seconds; s > 0; s--) {
+        elements.countdownNumber.textContent = s;
+        elements.countdownNumber.classList.remove('animate-bounce');
+        void elements.countdownNumber.offsetWidth; // Force CSS reflow
+        elements.countdownNumber.classList.add('animate-bounce');
+        await new Promise(r => setTimeout(r, 1000));
+    }
+    elements.countdownOverlay.classList.add('hidden');
 }
 
 // Capture Snapshot from Webcam Video
@@ -371,6 +435,30 @@ function setupEventListeners() {
     elements.btnZoomProc.addEventListener('click', openLightbox);
     elements.btnCloseCvLightbox.addEventListener('click', () => elements.cvLightboxModal.classList.add('hidden'));
 
+    // Camera Selector Switcher
+    if (elements.cameraSelect) {
+        elements.cameraSelect.addEventListener('change', async (e) => {
+            state.selectedCameraId = e.target.value;
+            await startWebcam(state.selectedCameraId);
+        });
+    }
+
+    // Refinement Chat Controls
+    if (elements.btnSendRefinement) {
+        elements.btnSendRefinement.addEventListener('click', sendRefinement);
+    }
+    if (elements.refinePromptInput) {
+        elements.refinePromptInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                sendRefinement();
+            }
+        });
+    }
+    if (elements.btnUndoRefine) {
+        elements.btnUndoRefine.addEventListener('click', undoRefinement);
+    }
+
     // Sample selection
     document.querySelectorAll('.sample-card').forEach(card => {
         card.addEventListener('click', async () => {
@@ -410,6 +498,13 @@ async function convertCurrentSketch() {
     let imageBlob = null;
     
     if (state.currentInputMode === 'webcam') {
+        if (!state.webcamStream) {
+            showToast('لطفاً ابتدا دوربین را فعال کنید یا عکسی بارگذاری نمایید.', 'error');
+            return;
+        }
+        if (elements.chkCountdown && elements.chkCountdown.checked) {
+            await runCountdown(3);
+        }
         elements.webcamContainer.classList.add('scanning-active');
         imageBlob = await captureWebcamFrame();
         elements.webcamContainer.classList.remove('scanning-active');
@@ -458,16 +553,21 @@ async function sendImageToApi(imageBlob) {
             elements.rawSnapshotThumb.src = data.raw_image_url;
             elements.processedSnapshotThumb.src = data.processed_image_url;
             elements.cvInspectionDrawer.classList.remove('hidden');
+            const sharpnessText = data.sharpness_score !== undefined ? ` (شفافیت: ${data.sharpness_score})` : '';
             if (data.detected_paper) {
-                elements.cvStatusBadge.textContent = 'کادر کاغذ شناسایی و تراز شد';
+                elements.cvStatusBadge.textContent = 'کادر کاغذ شناسایی و تراز شد' + sharpnessText;
                 elements.cvStatusBadge.className = 'text-[10px] bg-emerald-500/10 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/20';
             } else {
-                elements.cvStatusBadge.textContent = 'کادر کامل پردازش شد';
+                elements.cvStatusBadge.textContent = 'کادر کامل پردازش شد' + sharpnessText;
                 elements.cvStatusBadge.className = 'text-[10px] bg-blue-500/10 text-blue-400 px-2 py-0.5 rounded border border-blue-500/20';
             }
         }
 
-        showToast(data.message || 'نرم‌افزار زنده با موفقیت رندر شد!', 'success');
+        if (data.is_blurry) {
+            showToast(`⚠️ توجه: به نظر می‌رسد تصویر کمی تار است (شفافیت: ${data.sharpness_score}). برای کیفیت بالاتر دست خود را ثابت نگه دارید.`, 'info');
+        } else {
+            showToast(data.message || 'نرم‌افزار زنده با موفقیت رندر شد!', 'success');
+        }
 
     } catch (err) {
         console.error('Conversion failed:', err);
@@ -476,6 +576,77 @@ async function sendImageToApi(imageBlob) {
         state.isProcessing = false;
         elements.loadingOverlay.classList.add('hidden');
     }
+}
+
+// Iterative Code Refinement (Surgical Patching)
+async function sendRefinement() {
+    if (state.isProcessing) return;
+    const instruction = elements.refinePromptInput.value.trim();
+    if (!instruction) {
+        showToast('لطفاً دستور اصلاحی خود را بنویسید (مثال: دکمه را فیروزه‌ای کن)', 'error');
+        elements.refinePromptInput.focus();
+        return;
+    }
+    if (!state.generatedHtml) {
+        showToast('ابتدا باید یک اتود یا نمونه را رندر کنید تا امکان اصلاح وجود داشته باشد.', 'error');
+        return;
+    }
+
+    state.isProcessing = true;
+    elements.loadingOverlay.classList.remove('hidden');
+    elements.loadingStatusText.textContent = `در حال اعمال اصلاحات هوشمند: "${instruction.slice(0, 45)}..."`;
+    elements.btnSendRefinement.disabled = true;
+
+    try {
+        const response = await fetch('/api/refine', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                current_html: state.generatedHtml,
+                instruction: instruction
+            })
+        });
+
+        if (!response.ok) {
+            const errData = await response.json().catch(() => ({}));
+            throw new Error(errData.detail || `خطای سرور: ${response.status}`);
+        }
+
+        const data = await response.json();
+        
+        // Push current HTML to undo stack
+        state.history.push(state.generatedHtml);
+        if (state.history.length > state.maxHistory) {
+            state.history.shift();
+        }
+        elements.btnUndoRefine.disabled = false;
+
+        // Render refined HTML
+        renderApp(data.html);
+        elements.refinePromptInput.value = '';
+        showToast(data.message || 'تغییرات با موفقیت روی کد اعمال شد!', 'success');
+
+    } catch (err) {
+        console.error('Refinement failed:', err);
+        showToast('خطا در اصلاح کد: ' + err.message, 'error');
+    } finally {
+        state.isProcessing = false;
+        elements.loadingOverlay.classList.add('hidden');
+        elements.btnSendRefinement.disabled = false;
+    }
+}
+
+function undoRefinement() {
+    if (state.history.length === 0) {
+        showToast('نسخه قبلی برای بازگردانی وجود ندارد.', 'info');
+        return;
+    }
+    const previousHtml = state.history.pop();
+    renderApp(previousHtml);
+    if (state.history.length === 0) {
+        elements.btnUndoRefine.disabled = true;
+    }
+    showToast('کد با موفقیت به نسخه قبلی بازگردانده شد (Undo).', 'info');
 }
 
 function updateCodeBadge(content) {

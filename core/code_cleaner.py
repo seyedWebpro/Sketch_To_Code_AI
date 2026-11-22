@@ -161,9 +161,9 @@ def clean_and_enrich_code(raw_llm_code: str, title: str = "Live Generated App") 
     </style>
     """
     
-    # Interactive Toast and Sandbox Guards
+    # Interactive Toast, Isolated LocalStorage Persistence, and Sandbox Guards
     toast_runtime = """
-    <!-- Interactive Runtime and Sandbox Guards -->
+    <!-- Interactive Runtime, Isolated LocalStorage Persistence, and Sandbox Guards -->
     <div id="__app_toast_container" style="position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 99999; display: flex; flex-direction: column; gap: 8px; pointer-events: none;"></div>
     <script>
       window.showToast = function(message, type = 'info') {
@@ -211,30 +211,106 @@ def clean_and_enrich_code(raw_llm_code: str, title: str = "Live Generated App") 
         }, 3200);
       };
       
-      document.addEventListener('DOMContentLoaded', function() {
-        if (window.lucide && typeof window.lucide.createIcons === 'function') {
-          window.lucide.createIcons();
-        }
+      // Isolated LocalStorage Persistence Engine
+      (function() {
+        const STORAGE_PREFIX = '__app_proto_state_';
         
-        // Intercept form submissions
-        document.querySelectorAll('form').forEach(form => {
-          form.addEventListener('submit', (e) => {
-            e.preventDefault();
-            window.showToast(form.getAttribute('data-success') || (document.documentElement.dir === 'rtl' ? 'عملیات با موفقیت انجام شد!' : 'Action completed successfully!'), 'success');
-          });
-        });
+        function saveFormInputs() {
+          try {
+            document.querySelectorAll('input, textarea, select').forEach((el, index) => {
+              const key = el.name || el.id || ('input_' + index);
+              if (el.type === 'checkbox' || el.type === 'radio') {
+                localStorage.setItem(STORAGE_PREFIX + key, el.checked ? '1' : '0');
+              } else {
+                localStorage.setItem(STORAGE_PREFIX + key, el.value);
+              }
+            });
+          } catch (e) {
+            console.warn('LocalStorage error:', e);
+          }
+        }
 
-        // Intercept anchor clicks to keep user in preview
-        document.querySelectorAll('a').forEach(anchor => {
-          anchor.addEventListener('click', (e) => {
-            const href = anchor.getAttribute('href');
-            if (href && !href.startsWith('#')) {
+        function restoreFormInputs() {
+          try {
+            document.querySelectorAll('input, textarea, select').forEach((el, index) => {
+              const key = el.name || el.id || ('input_' + index);
+              const saved = localStorage.getItem(STORAGE_PREFIX + key);
+              if (saved !== null) {
+                if (el.type === 'checkbox' || el.type === 'radio') {
+                  el.checked = saved === '1';
+                } else {
+                  el.value = saved;
+                }
+              }
+            });
+          } catch (e) {
+            console.warn('LocalStorage restore error:', e);
+          }
+        }
+
+        document.addEventListener('input', saveFormInputs);
+        document.addEventListener('change', saveFormInputs);
+
+        document.addEventListener('DOMContentLoaded', function() {
+          restoreFormInputs();
+          
+          if (window.lucide && typeof window.lucide.createIcons === 'function') {
+            window.lucide.createIcons();
+          }
+          
+          // Intercept form submissions
+          document.querySelectorAll('form').forEach(form => {
+            form.addEventListener('submit', (e) => {
               e.preventDefault();
-              window.showToast((document.documentElement.dir === 'rtl' ? 'لینک تستی: ' : 'Test Link: ') + href, 'info');
-            }
+              saveFormInputs();
+              window.showToast(form.getAttribute('data-success') || (document.documentElement.dir === 'rtl' ? 'اطلاعات در حافظه مرورگر ذخیره گردید!' : 'Data successfully saved to local storage!'), 'success');
+            });
           });
+
+          // Intercept anchor clicks to keep user in preview
+          document.querySelectorAll('a').forEach(anchor => {
+            anchor.addEventListener('click', (e) => {
+              const href = anchor.getAttribute('href');
+              if (href && !href.startsWith('#')) {
+                e.preventDefault();
+                window.showToast((document.documentElement.dir === 'rtl' ? 'لینک تستی: ' : 'Test Link: ') + href, 'info');
+              }
+            });
+          });
+
+          // Small persistence badge in bottom corner
+          try {
+            const badge = document.createElement('div');
+            badge.id = '__persistence_badge';
+            badge.style.position = 'fixed';
+            badge.style.bottom = '10px';
+            badge.style.left = document.documentElement.dir === 'rtl' ? '12px' : 'auto';
+            badge.style.right = document.documentElement.dir === 'rtl' ? 'auto' : '12px';
+            badge.style.zIndex = '99990';
+            badge.style.backgroundColor = 'rgba(15, 23, 42, 0.85)';
+            badge.style.backdropFilter = 'blur(6px)';
+            badge.style.color = '#94a3b8';
+            badge.style.fontSize = '11px';
+            badge.style.padding = '4px 10px';
+            badge.style.borderRadius = '8px';
+            badge.style.border = '1px solid rgba(51, 65, 85, 0.6)';
+            badge.style.display = 'flex';
+            badge.style.alignItems = 'center';
+            badge.style.gap = '6px';
+            badge.innerHTML = '<span>💾 ذخیره خودکار داده‌ها فعال است</span><button id="__btn_reset_storage" style="color: #f87171; background: none; border: none; cursor: pointer; text-decoration: underline; font-size: 10px; margin-right: 4px;">پاکسازی</button>';
+            document.body.appendChild(badge);
+
+            document.getElementById('__btn_reset_storage').addEventListener('click', function(e) {
+              e.preventDefault();
+              Object.keys(localStorage).forEach(k => {
+                if (k.startsWith(STORAGE_PREFIX)) localStorage.removeItem(k);
+              });
+              document.querySelectorAll('input, textarea').forEach(el => el.value = '');
+              window.showToast('داده‌های فرم با موفقیت پاکسازی شدند.', 'info');
+            });
+          } catch(e) {}
         });
-      });
+      })();
       
       if (window.lucide && typeof window.lucide.createIcons === 'function') {
         window.lucide.createIcons();
