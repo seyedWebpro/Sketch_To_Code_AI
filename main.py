@@ -282,7 +282,9 @@ async def get_sample_conversion(sample_name: str):
         "message": f"اتود نمونه {sample_name} با موفقیت پردازش شد.",
         "detected_paper": cv_result["detected_paper"],
         "raw_image_url": f"/uploads/{raw_filename}",
-        "processed_image_url": f"/uploads/{proc_filename}"
+        "processed_image_url": f"/uploads/{proc_filename}",
+        "sharpness_score": cv_result.get("sharpness_score", 0.0),
+        "is_blurry": cv_result.get("is_blurry", False)
     }
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE_DIR))
 
 from PIL import Image
-from core.camera import process_sketch_pipeline, detect_paper_contour, apply_clahe_enhancement
+from core.camera import process_sketch_pipeline, detect_paper_contour, remove_shadows_and_enhance
 from core.code_cleaner import clean_and_enrich_code, has_persian_text, extract_html_code
 from core.vision_agent import generate_offline_mock
 from main import app

@@ -332,9 +332,11 @@ def clean_and_enrich_code(raw_llm_code: str, title: str = "Live Generated App") 
 
             document.getElementById('__btn_reset_storage').addEventListener('click', function(e) {
               e.preventDefault();
-              Object.keys(localStorage).forEach(k => {
-                if (k.startsWith(STORAGE_PREFIX)) localStorage.removeItem(k);
-              });
+              try {
+                Object.keys(localStorage).forEach(k => {
+                  if (k.startsWith(STORAGE_PREFIX)) safeStore.remove(k);
+                });
+              } catch(err) {}
               document.querySelectorAll('input, textarea').forEach(el => el.value = '');
               window.showToast('داده‌های فرم با موفقیت پاکسازی شدند.', 'info');
             });

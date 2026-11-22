@@ -177,6 +177,48 @@ def test_rtl_and_ltr_pipeline():
     assert 'Inter' in en_code
     print("✓ Code Cleaner Test 4: RTL/LTR typography injection passed")
 
+def test_html_markdown_extraction_variations():
+    """Tests code extraction from various markdown fences, XML/JSX wrappers, and raw HTML."""
+    # 1. Standard ```html fence with doctype
+    t1 = "Here is the code:\n```html\n<!DOCTYPE html><html><body><h1>App</h1></body></html>\n```\nEnjoy!"
+    assert extract_html_code(t1).startswith("<!DOCTYPE")
+
+    # 2. ```jsx fence with div
+    t2 = "```jsx\n<div class='container'><p>Content</p></div>\n```"
+    assert extract_html_code(t2) == "<div class='container'><p>Content</p></div>"
+
+    # 3. Raw HTML without fences
+    t3 = "<html><head><title>Test</title></head><body>Main</body></html>"
+    assert extract_html_code(t3) == t3
+
+    # 4. Partial HTML starting with <main>
+    t4 = "```\n<main class='p-4'><button>Click</button></main>\n```"
+    assert "<main class='p-4'>" in extract_html_code(t4)
+    print("✓ Code Cleaner Test 5: Diverse markdown fence & HTML extraction passed")
+
+def test_persian_mixed_and_diacritics():
+    """Tests Persian text detection with mixed English, Persian digits, and Arabic diacritics."""
+    assert has_persian_text("داشبورد") is True
+    assert has_persian_text("پروژه شماره ۱۲۳۴۵") is True
+    assert has_persian_text("سَلامٌ عَلَیکُم") is True # with diacritics
+    assert has_persian_text("Dashboard with React Native 123") is False
+    assert has_persian_text("صفحه Landing Page") is True
+    print("✓ Code Cleaner Test 6: Persian/Arabic typography, digits & diacritics detection passed")
+
+def test_sharpness_uniform_and_boundary_cases():
+    """Tests sharpness variance on completely blank/flat image and boundary scores."""
+    # 1. Blank white frame (zero edge variation)
+    blank = np.ones((200, 200, 3), dtype=np.uint8) * 255
+    score_blank = compute_image_sharpness(blank)
+    assert score_blank == 0.0, "Uniform image should have 0.0 Laplacian variance"
+
+    # 2. Blank black frame
+    black = np.zeros((200, 200, 3), dtype=np.uint8)
+    score_black = compute_image_sharpness(black)
+    assert score_black == 0.0
+
+    print("✓ CV Test 7: Uniform image and zero-variance boundary cases passed")
+
 def test_localstorage_persistence_engine():
     """Tests isolated LocalStorage persistence script injection in generated code."""
     enriched = clean_and_enrich_code("<div><form><input name='fullname' /><button>ارسال</button></form></div>")
@@ -320,7 +362,19 @@ async def test_fastapi_full_endpoints():
         res = await client.post("/api/convert", files={"file": ("empty.jpg", b"", "image/jpeg")})
         assert res.status_code == 400
 
-    print("✓ FastAPI Test: All 12 API endpoints & edge-case error paths verified")
+        # 13. Concurrency Stress Test: 10 parallel status & preview requests
+        async def fetch_status():
+            return await client.get("/api/status")
+        async def fetch_preview():
+            return await client.get("/api/default-preview")
+            
+        tasks = [fetch_status() for _ in range(5)] + [fetch_preview() for _ in range(5)]
+        concurrent_results = await asyncio.gather(*tasks)
+        for r in concurrent_results:
+            assert r.status_code == 200
+            assert len(r.text) > 0
+
+    print("✓ FastAPI Test: All 13 API endpoints, error paths & concurrency stress verified")
 
 # ==========================================
 # 4. Storage & Pruning Routine Tests
@@ -354,14 +408,17 @@ if __name__ == "__main__":
     test_cv_various_formats()
     test_cv_sharpness_detection()
     test_cv_extreme_cases()
+    test_sharpness_uniform_and_boundary_cases()
     test_jsx_sanitization()
     test_image_placeholder_replacement()
+    test_html_markdown_extraction_variations()
     test_react_export_generator()
     test_rtl_and_ltr_pipeline()
+    test_persian_mixed_and_diacritics()
     test_localstorage_persistence_engine()
     test_gemini_safe_response_parser()
     asyncio.run(test_refine_offline_smart_heuristics())
     asyncio.run(test_fastapi_full_endpoints())
     test_storage_cleanup()
     print("=" * 65)
-    print("🎉 ALL 15 TEST PHASES PASSED WITH ZERO ERRORS!\n")
+    print("🎉 ALL 18 TEST PHASES PASSED WITH ZERO ERRORS!\n")

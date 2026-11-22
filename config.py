@@ -26,6 +26,9 @@ UPLOADS_DIR.mkdir(exist_ok=True)
 def get_api_key() -> str:
     """Returns the current API key, stripped of whitespace and quotes."""
     key = os.getenv("GEMINI_API_KEY", GEMINI_API_KEY)
+    if not key and ENV_PATH.exists():
+        load_dotenv(dotenv_path=ENV_PATH, override=True)
+        key = os.getenv("GEMINI_API_KEY", "")
     if not key:
         return ""
     return key.strip().strip('"').strip("'")
