@@ -83,8 +83,11 @@ async def get_status():
 async def set_api_key(payload: ApiKeyPayload):
     """Saves the user-provided Gemini API key."""
     key = payload.api_key.strip()
-    if not key:
-        raise HTTPException(status_code=400, detail="Invalid API key provided.")
+    if not key or len(key) <= 10:
+        raise HTTPException(
+            status_code=400,
+            detail="کلید API نامعتبر است. لطفاً کلید کامل Google Gemini API را وارد کنید."
+        )
     save_api_key(key)
     return {"success": True, "message": "API key successfully saved."}
 

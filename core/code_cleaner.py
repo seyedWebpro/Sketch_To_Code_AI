@@ -72,6 +72,12 @@ def convert_to_react_component(html_code: str, component_name: str = "LiveSketch
     Converts pure HTML code into a clean, ready-to-copy React (JSX) functional component.
     Auto-closes void tags (input, img, br, hr) and replaces JSX attributes.
     """
+    safe_name = re.sub(r'[^A-Za-z0-9_$]', '', component_name or '')
+    if not safe_name:
+        safe_name = "LiveSketchApp"
+    elif safe_name[0].isdigit():
+        safe_name = f"App{safe_name}"
+
     body_match = re.search(r'<body[^>]*>([\s\S]*?)</body>', html_code, re.IGNORECASE)
     body_content = body_match.group(1).strip() if body_match else html_code
     
@@ -92,7 +98,7 @@ def convert_to_react_component(html_code: str, component_name: str = "LiveSketch
     
     react_code = f"""import React, {{ useState }} from 'react';
 
-export default function {component_name}() {{
+export default function {safe_name}() {{
   return (
 {indented}
   );

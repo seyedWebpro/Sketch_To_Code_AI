@@ -424,6 +424,25 @@ def test_cv_digital_clean_mode():
     assert res["original_shape"] == res["processed_shape"]
     print("✓ CV Test 8: Digital Clean Mode pipeline passed")
 
+def test_security_and_validation_regressions():
+    """Tests React component_name sanitization and API key length validation."""
+    malicious_jsx = convert_to_react_component("<div>ok</div>", component_name="MyApp; alert(1)")
+    assert "export default function MyAppalert1()" in malicious_jsx
+    fn_header = malicious_jsx.split("export default function")[1].split("return")[0]
+    assert ";" not in fn_header
+
+    digit_jsx = convert_to_react_component("<div>ok</div>", component_name="123Test")
+    assert "export default function App123Test()" in digit_jsx
+
+    async def _check_save_key():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            r = await client.post("/api/save-key", json={"api_key": "short"})
+            assert r.status_code == 400, f"Expected 400 for short key, got {r.status_code}"
+
+    asyncio.run(_check_save_key())
+    print("✓ Security & Validation Regression Test passed")
+
 if __name__ == "__main__":
     print("\n🚀 RUNNING COMPREHENSIVE TEST SUITE (Sketch to Live Code AI)...")
     print("=" * 65)
@@ -435,6 +454,7 @@ if __name__ == "__main__":
     test_cv_extreme_cases()
     test_sharpness_uniform_and_boundary_cases()
     test_cv_digital_clean_mode()
+    test_security_and_validation_regressions()
     test_jsx_sanitization()
     test_image_placeholder_replacement()
     test_html_markdown_extraction_variations()

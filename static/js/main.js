@@ -146,6 +146,7 @@ async function checkApiStatus() {
                 elements.apiKeyStatusText.classList.add('text-emerald-400');
             } else {
                 elements.apiKeyStatusText.textContent = 'تنظیم کلید هوش مصنوعی';
+                elements.apiKeyStatusText.classList.remove('text-emerald-400');
             }
         }
     } catch (e) {
@@ -513,8 +514,23 @@ function setupEventListeners() {
     });
 
     // Spacebar capture & Ctrl+Enter shortcut
+    const isAnyModalOpen = () => (
+        !elements.apiKeyModal.classList.contains('hidden') ||
+        !elements.sampleGalleryModal.classList.contains('hidden') ||
+        !elements.cvLightboxModal.classList.contains('hidden')
+    );
+
     document.addEventListener('keydown', (e) => {
-        if (e.code === 'Space' && e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA') {
+        if (e.key === 'Escape') {
+            elements.apiKeyModal.classList.add('hidden');
+            elements.sampleGalleryModal.classList.add('hidden');
+            elements.cvLightboxModal.classList.add('hidden');
+            return;
+        }
+        if (isAnyModalOpen()) return;
+
+        const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
+        if (e.code === 'Space' && !['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A'].includes(tag)) {
             e.preventDefault();
             if (!state.isProcessing) {
                 convertCurrentSketch();
@@ -524,10 +540,6 @@ function setupEventListeners() {
             if (!state.isProcessing) {
                 convertCurrentSketch();
             }
-        } else if (e.key === 'Escape') {
-            elements.apiKeyModal.classList.add('hidden');
-            elements.sampleGalleryModal.classList.add('hidden');
-            elements.cvLightboxModal.classList.add('hidden');
         }
     });
 
@@ -536,15 +548,15 @@ function setupEventListeners() {
 
     // Viewport Switcher
     elements.btnViewDesktop.addEventListener('click', () => {
-        elements.frameWrapper.className = 'w-full h-full bg-white rounded-xl shadow-2xl overflow-hidden transition-all duration-300 border border-slate-800 viewport-desktop';
+        elements.frameWrapper.className = 'w-full h-[400px] lg:h-full bg-white rounded-xl shadow-2xl overflow-hidden transition-all duration-300 border border-slate-800 viewport-desktop';
         setActiveViewportBtn(elements.btnViewDesktop);
     });
     elements.btnViewTablet.addEventListener('click', () => {
-        elements.frameWrapper.className = 'h-full bg-white rounded-xl shadow-2xl overflow-hidden transition-all duration-300 border border-slate-800 viewport-tablet';
+        elements.frameWrapper.className = 'h-[400px] lg:h-full bg-white rounded-xl shadow-2xl overflow-hidden transition-all duration-300 border border-slate-800 viewport-tablet';
         setActiveViewportBtn(elements.btnViewTablet);
     });
     elements.btnViewMobile.addEventListener('click', () => {
-        elements.frameWrapper.className = 'h-full bg-white rounded-xl shadow-2xl overflow-hidden transition-all duration-300 border border-slate-800 viewport-mobile';
+        elements.frameWrapper.className = 'h-[400px] lg:h-full bg-white rounded-xl shadow-2xl overflow-hidden transition-all duration-300 border border-slate-800 viewport-mobile';
         setActiveViewportBtn(elements.btnViewMobile);
     });
 
@@ -647,6 +659,10 @@ function setupEventListeners() {
     elements.btnOpenNewTab.addEventListener('click', () => {
         if (!state.generatedHtml) return;
         const newWindow = window.open();
+        if (!newWindow) {
+            showToast('پنجره بازشو توسط مرورگر مسدود شد. لطفاً Pop-up را مجاز کنید.', 'error');
+            return;
+        }
         newWindow.document.write(state.generatedHtml);
         newWindow.document.close();
     });
@@ -784,7 +800,8 @@ async function sendImageToApi(imageBlob, mode = 'paper') {
         });
 
         if (!response.ok) {
-            throw new Error(`خطای سرور: ${response.status}`);
+            const errData = await response.json().catch(() => ({}));
+            throw new Error(errData.detail || `خطای سرور: ${response.status}`);
         }
 
         const data = await response.json();
@@ -905,7 +922,7 @@ function updateCodeBadge(content) {
 }
 
 // Render HTML in live frame and code viewer
-function renderApp(html) {
+async function renderApp(html) {
     state.generatedHtml = html;
     state.generatedReactJsx = ''; // reset cached JSX
     elements.liveFrame.srcdoc = html;
@@ -913,6 +930,22 @@ function renderApp(html) {
     if (state.activeCodeTab === 'html') {
         elements.rawCodeTextarea.value = html;
         updateCodeBadge(html);
+    } else if (state.activeCodeTab === 'react' && html) {
+        try {
+            const res = await fetch('/api/export-react', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ html })
+            });
+            if (res.ok) {
+                const data = await res.json();
+                state.generatedReactJsx = data.jsx;
+                elements.rawCodeTextarea.value = data.jsx;
+                updateCodeBadge(data.jsx);
+            }
+        } catch (e) {
+            console.error('React JSX sync failed:', e);
+        }
     }
 }
 
@@ -931,29 +964,43 @@ async function loadDefaultInitialApp() {
 
 // Load Sample Sketch and trigger conversion
 async function loadAndConvertSample(sampleName) {
+    if (state.isProcessing) return;
+    state.isProcessing = true;
     elements.loadingOverlay.classList.remove('hidden');
     elements.loadingStatusText.textContent = `بارگذاری اتود نمونه "${sampleName}" و تبدیل زنده...`;
 
     try {
         const res = await fetch(`/api/sample/${sampleName}`);
-        if (!res.ok) throw new Error('نمونه یافت نشد');
+        if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.detail || 'نمونه یافت نشد');
+        }
         const data = await res.json();
         
         state.rawImageUrl = data.raw_image_url;
         state.procImageUrl = data.processed_image_url;
 
-        renderApp(data.html);
+        await renderApp(data.html);
 
         if (data.raw_image_url && data.processed_image_url) {
             elements.rawSnapshotThumb.src = data.raw_image_url;
             elements.processedSnapshotThumb.src = data.processed_image_url;
             elements.cvInspectionDrawer.classList.remove('hidden');
+            const sharpnessText = data.sharpness_score !== undefined ? ` (شفافیت: ${data.sharpness_score})` : '';
+            if (data.detected_paper) {
+                elements.cvStatusBadge.textContent = 'کادر کاغذ شناسایی و تراز شد' + sharpnessText;
+                elements.cvStatusBadge.className = 'text-[10px] bg-emerald-500/10 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/20';
+            } else {
+                elements.cvStatusBadge.textContent = 'کادر کامل پردازش شد' + sharpnessText;
+                elements.cvStatusBadge.className = 'text-[10px] bg-blue-500/10 text-blue-400 px-2 py-0.5 rounded border border-blue-500/20';
+            }
         }
 
         showToast(`اتود نمونه ${sampleName} به نرم‌افزار زنده تبدیل شد!`, 'success');
     } catch (e) {
         showToast('خطا در اجرای نمونه: ' + e.message, 'error');
     } finally {
+        state.isProcessing = false;
         elements.loadingOverlay.classList.add('hidden');
     }
 }
@@ -980,7 +1027,8 @@ async function saveApiKey() {
             state.apiKeyConfigured = true;
             showToast('کلید API با موفقیت ذخیره و فعال شد!', 'success');
         } else {
-            throw new Error('خطا در ذخیره کلید');
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.detail || 'خطا در ذخیره کلید');
         }
     } catch (e) {
         showToast('خطا در ثبت کلید: ' + e.message, 'error');

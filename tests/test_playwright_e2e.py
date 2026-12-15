@@ -308,6 +308,28 @@ async def run_e2e_tests():
         print(f"  ✓ Digital Canvas converted to live app ({cv_badge_text})")
 
         # ----------------------------------------------------
+        # TEST 15: Regression Checks (Console 0 errors, Mobile Layout, Spacebar Modal Guard, React Subtab Sync)
+        # ----------------------------------------------------
+        print("▶ Test 15: Running QA regression checks...")
+        await page.click("#btnOpenApiModal")
+        await page.keyboard.press("Space")
+        await page.wait_for_timeout(200)
+        assert await page.evaluate("() => !state.isProcessing"), "Spacebar must not trigger conversion inside modal"
+        await page.keyboard.press("Escape")
+
+        # Mobile 360x740 responsive check (no horizontal overflow, right pane not squished)
+        await page.set_viewport_size({"width": 360, "height": 740})
+        await page.wait_for_timeout(300)
+        mob_metrics = await page.evaluate("""() => ({
+            overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+            frameHeight: document.getElementById('liveFrame').getBoundingClientRect().height
+        })""")
+        assert not mob_metrics["overflowX"], f"Horizontal overflow on 360px mobile: {mob_metrics}"
+        assert mob_metrics["frameHeight"] >= 300, f"liveFrame squished on mobile: {mob_metrics}"
+        await page.set_viewport_size({"width": 1440, "height": 900})
+        print("  ✓ QA regression checks (modal spacebar guard & mobile 360px layout) passed")
+
+        # ----------------------------------------------------
         # Capture Final Screenshot Evidence
         # ----------------------------------------------------
         final_shot = SCREENSHOT_DIR / "playwright_e2e_verified.png"
