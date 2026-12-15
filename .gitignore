@@ -1,7 +1,23 @@
+# Python & Virtual Environments
 .venv/
+venv/
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Secrets & Environment
 .env
+.env.local
+
+# Generated Uploads & Test Artifacts
 uploads/raw_*
 uploads/proc_*
+tests/output_20_sites/
+*.log
+
+# OS & Editor Artifacts
 .DS_Store
+Thumbs.db
+.vscode/
+.idea/

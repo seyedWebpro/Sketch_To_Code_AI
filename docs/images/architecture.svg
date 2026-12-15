@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 420" width="100%" height="auto" role="img" aria-label="Sketch to Live Code AI Architecture Pipeline">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B0F19" />
+      <stop offset="100%" stop-color="#111827" />
+    </linearGradient>
+    <linearGradient id="accentCyan" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#22D3EE" />
+      <stop offset="100%" stop-color="#6366F1" />
+    </linearGradient>
+    <linearGradient id="accentPurple" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#6366F1" />
+      <stop offset="100%" stop-color="#A855F7" />
+    </linearGradient>
+    <linearGradient id="accentEmerald" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10B981" />
+      <stop offset="100%" stop-color="#22D3EE" />
+    </linearGradient>
+    <filter id="glow" x="-15%" y="-15%" width="130%" height="130%">
+      <feGaussianBlur stdDeviation="4" result="blur" />
+      <feComposite in="SourceGraphic" in2="blur" operator="over" />
+    </filter>
+    <marker id="arrowCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#38BDF8" />
+    </marker>
+    <marker id="arrowPurple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#818CF8" />
+    </marker>
+    <marker id="arrowEmerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#34D399" />
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1120" height="420" rx="18" fill="url(#bgGrad)" stroke="#1E293B" stroke-width="1.5" />
+
+  <!-- Subtle Grid -->
+  <g stroke="#1E293B" stroke-width="0.6" opacity="0.45">
+    <line x1="0" y1="70" x2="1120" y2="70" />
+    <line x1="0" y1="140" x2="1120" y2="140" />
+    <line x1="0" y1="210" x2="1120" y2="210" />
+    <line x1="0" y1="280" x2="1120" y2="280" />
+    <line x1="0" y1="350" x2="1120" y2="350" />
+    <line x1="140" y1="0" x2="140" y2="420" />
+    <line x1="280" y1="0" x2="280" y2="420" />
+    <line x1="420" y1="0" x2="420" y2="420" />
+    <line x1="560" y1="0" x2="560" y2="420" />
+    <line x1="700" y1="0" x2="700" y2="420" />
+    <line x1="840" y1="0" x2="840" y2="420" />
+    <line x1="980" y1="0" x2="980" y2="420" />
+  </g>
+
+  <!-- Title -->
+  <text x="560" y="38" text-anchor="middle" fill="#F8FAFC" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="16" font-weight="700" letter-spacing="0.5">
+    END-TO-END VISION-TO-CODE ARCHITECTURE
+  </text>
+  <text x="560" y="57" text-anchor="middle" fill="#94A3B8" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="11.5">
+    Dual-Mode Input (Paper &amp; Digital) • OpenCV Geometry &amp; CLAHE • Gemini 2.0 Flash • Live Sandboxed Studio
+  </text>
+
+  <!-- Stage 1: Input Sources -->
+  <g transform="translate(32, 88)">
+    <rect width="210" height="236" rx="14" fill="#0F172A" stroke="#334155" stroke-width="1.5" />
+    <rect width="210" height="36" rx="14" fill="#1E293B" />
+    <rect y="20" width="210" height="16" fill="#1E293B" />
+    <circle cx="20" cy="18" r="5" fill="#22D3EE" />
+    <text x="34" y="22" fill="#F1F5F9" font-family="Inter, sans-serif" font-size="12.5" font-weight="700">1. Multi-Modal Input</text>
+
+    <rect x="14" y="50" width="182" height="36" rx="8" fill="#162032" stroke="#1E3A5F" />
+    <text x="26" y="67" fill="#38BDF8" font-family="Inter, sans-serif" font-size="11.5" font-weight="600">Live Webcam + Timer</text>
+    <text x="26" y="80" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10">Camera selector &amp; Spacebar</text>
+
+    <rect x="14" y="96" width="182" height="36" rx="8" fill="#162032" stroke="#1E3A5F" />
+    <text x="26" y="113" fill="#38BDF8" font-family="Inter, sans-serif" font-size="11.5" font-weight="600">In-Browser Digital Canvas</text>
+    <text x="26" y="126" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10">Freehand, shapes, undo &amp; clear</text>
+
+    <rect x="14" y="142" width="182" height="36" rx="8" fill="#162032" stroke="#1E3A5F" />
+    <text x="26" y="159" fill="#38BDF8" font-family="Inter, sans-serif" font-size="11.5" font-weight="600">Upload &amp; Ctrl+V Paste</text>
+    <text x="26" y="172" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10">Drag-and-drop &amp; clipboard</text>
+
+    <rect x="14" y="188" width="182" height="34" rx="8" fill="#162032" stroke="#1E3A5F" />
+    <text x="26" y="209" fill="#CBD5E1" font-family="Inter, sans-serif" font-size="11" font-weight="600">Built-in Sample Sketches</text>
+  </g>
+
+  <!-- Arrow 1 -> 2 -->
+  <path d="M 242 206 L 284 206" stroke="#38BDF8" stroke-width="2" marker-end="url(#arrowCyan)" />
+
+  <!-- Stage 2: OpenCV Preprocessing -->
+  <g transform="translate(290, 88)">
+    <rect width="230" height="236" rx="14" fill="#0F172A" stroke="#334155" stroke-width="1.5" />
+    <rect width="230" height="36" rx="14" fill="#1E293B" />
+    <rect y="20" width="230" height="16" fill="#1E293B" />
+    <circle cx="20" cy="18" r="5" fill="#6366F1" />
+    <text x="34" y="22" fill="#F1F5F9" font-family="Inter, sans-serif" font-size="12.5" font-weight="700">2. OpenCV Vision (camera.py)</text>
+
+    <rect x="14" y="50" width="202" height="52" rx="8" fill="#171C36" stroke="#312E81" />
+    <text x="26" y="68" fill="#A5B4FC" font-family="Inter, sans-serif" font-size="11.5" font-weight="600">Paper Mode Pipeline</text>
+    <text x="26" y="83" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10">Canny + 4-Point Perspective Warp</text>
+    <text x="26" y="96" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10">Shadow Removal + CLAHE Contrast</text>
+
+    <rect x="14" y="112" width="202" height="44" rx="8" fill="#162436" stroke="#1E40AF" />
+    <text x="26" y="130" fill="#60A5FA" font-family="Inter, sans-serif" font-size="11.5" font-weight="600">Digital Clean Mode</text>
+    <text x="26" y="145" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10">Fast crisp pass for canvas/screenshots</text>
+
+    <rect x="14" y="166" width="202" height="56" rx="8" fill="#111827" stroke="#334155" />
+    <text x="26" y="185" fill="#E2E8F0" font-family="Inter, sans-serif" font-size="11" font-weight="600">Quality Telemetry</text>
+    <text x="26" y="200" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10">Laplacian Sharpness Score</text>
+    <text x="26" y="213" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10">Auto-Blur Detection &amp; LRU Pruning</text>
+  </g>
+
+  <!-- Arrow 2 -> 3 -->
+  <path d="M 520 206 L 562 206" stroke="#818CF8" stroke-width="2" marker-end="url(#arrowPurple)" />
+
+  <!-- Stage 3: Gemini Vision & Code Cleaner -->
+  <g transform="translate(568, 88)">
+    <rect width="236" height="236" rx="14" fill="#0F172A" stroke="#334155" stroke-width="1.5" />
+    <rect width="236" height="36" rx="14" fill="#1E293B" />
+    <rect y="20" width="236" height="16" fill="#1E293B" />
+    <circle cx="20" cy="18" r="5" fill="#A855F7" />
+    <text x="34" y="22" fill="#F1F5F9" font-family="Inter, sans-serif" font-size="12.5" font-weight="700">3. AI &amp; Code Engine</text>
+
+    <rect x="14" y="50" width="208" height="58" rx="8" fill="#231636" stroke="#581C87" />
+    <text x="26" y="68" fill="#D8B4FE" font-family="Inter, sans-serif" font-size="11.5" font-weight="600">Gemini 2.0 Flash Vision</text>
+    <text x="26" y="83" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10">Wireframe symbols → UI semantics</text>
+    <text x="26" y="96" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10">Offline interactive mock fallback</text>
+
+    <rect x="14" y="118" width="208" height="52" rx="8" fill="#1A1F35" stroke="#3730A3" />
+    <text x="26" y="136" fill="#A5B4FC" font-family="Inter, sans-serif" font-size="11.5" font-weight="600">Code Cleaner &amp; Enricher</text>
+    <text x="26" y="151" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10">RTL/LTR + Vazirmatn / Inter + Tailwind</text>
+    <text x="26" y="164" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10">Lucide Icons + Toast + JSX Sanitizer</text>
+
+    <rect x="14" y="180" width="208" height="42" rx="8" fill="#162032" stroke="#1E3A5F" />
+    <text x="26" y="198" fill="#38BDF8" font-family="Inter, sans-serif" font-size="11" font-weight="600">Surgical Refinement (/api/refine)</text>
+    <text x="26" y="212" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10">Iterative chat edits without rescanning</text>
+  </g>
+
+  <!-- Arrow 3 -> 4 -->
+  <path d="M 804 206 L 846 206" stroke="#34D399" stroke-width="2" marker-end="url(#arrowEmerald)" />
+
+  <!-- Stage 4: Live Studio Output -->
+  <g transform="translate(852, 88)">
+    <rect width="236" height="236" rx="14" fill="#0F172A" stroke="#334155" stroke-width="1.5" />
+    <rect width="236" height="36" rx="14" fill="#1E293B" />
+    <rect y="20" width="236" height="16" fill="#1E293B" />
+    <circle cx="20" cy="18" r="5" fill="#10B981" />
+    <text x="34" y="22" fill="#F1F5F9" font-family="Inter, sans-serif" font-size="12.5" font-weight="700">4. Live Studio &amp; Export</text>
+
+    <rect x="14" y="50" width="208" height="50" rx="8" fill="#0F2922" stroke="#065F46" />
+    <text x="26" y="68" fill="#6EE7B7" font-family="Inter, sans-serif" font-size="11.5" font-weight="600">Sandboxed Live Preview</text>
+    <text x="26" y="83" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10">Desktop / Tablet (768) / Mobile (375)</text>
+
+    <rect x="14" y="110" width="208" height="50" rx="8" fill="#0F2922" stroke="#065F46" />
+    <text x="26" y="128" fill="#6EE7B7" font-family="Inter, sans-serif" font-size="11.5" font-weight="600">Live Code Editor + Undo</text>
+    <text x="26" y="143" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10">Instant iframe sync &amp; localStorage</text>
+
+    <rect x="14" y="170" width="208" height="52" rx="8" fill="#111827" stroke="#334155" />
+    <text x="26" y="188" fill="#E2E8F0" font-family="Inter, sans-serif" font-size="11.5" font-weight="600">One-Click Export</text>
+    <text x="26" y="203" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10">Standalone HTML5 Download</text>
+    <text x="26" y="216" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10">Modular React JSX (/api/export-react)</text>
+  </g>
+
+  <!-- Feedback Loop Arrow (Stage 4 -> Stage 3 Refinement) -->
+  <path d="M 970 324 L 970 364 L 686 364 L 686 330" fill="none" stroke="#6366F1" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arrowPurple)" />
+  <rect x="752" y="352" width="160" height="22" rx="11" fill="#1E1B4B" stroke="#4F46E5" />
+  <text x="832" y="367" text-anchor="middle" fill="#C7D2FE" font-family="Inter, sans-serif" font-size="10.5" font-weight="600">Iterative Chat Refinement</text>
+
+  <!-- FastAPI Footer Badge -->
+  <rect x="32" y="350" width="488" height="36" rx="10" fill="#0F172A" stroke="#1E293B" />
+  <text x="276" y="372" text-anchor="middle" fill="#94A3B8" font-family="Inter, sans-serif" font-size="11.5">
+    Powered by <tspan fill="#38BDF8" font-weight="700">FastAPI</tspan> • <tspan fill="#A5B4FC" font-weight="700">OpenCV</tspan> • <tspan fill="#D8B4FE" font-weight="700">Gemini 2.0 Flash</tspan> • <tspan fill="#34D399" font-weight="700">Tailwind CSS</tspan>
+  </text>
+</svg>

@@ -1,0 +1,11 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+.env
+.git/
+uploads/raw_*
+uploads/proc_*
+tests/output_20_sites/
+.DS_Store
+*.log

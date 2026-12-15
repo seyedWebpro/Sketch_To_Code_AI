@@ -1,0 +1,55 @@
+name: Bug Report
+description: Report a bug in OpenCV vision, Gemini code generation, code cleaner, or the Studio UI.
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug! Please fill out the details below so we can reproduce and fix it quickly.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected Component
+      options:
+        - OpenCV Vision Pipeline (core/camera.py)
+        - Gemini Vision / Refinement (core/vision_agent.py)
+        - Code Cleaner & RTL/React Export (core/code_cleaner.py)
+        - FastAPI Backend (main.py)
+        - Studio Frontend / Canvas / Webcam (templates/, static/)
+        - Tests / CI
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the unexpected behavior.
+      placeholder: When uploading a rotated sketch...
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Start the server with `./run.sh`
+        2. Select mode (Paper / Digital)
+        3. Upload or draw...
+        4. Observe error...
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: |
+        - OS: macOS / Ubuntu / Windows
+        - Python version: 3.11
+        - Browser: Chrome / Safari / Firefox
+        - API Key configured: Yes / Offline Mock
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs or Screenshots
+      render: shell

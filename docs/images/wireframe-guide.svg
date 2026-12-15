@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 220" width="100%" height="auto" role="img" aria-label="Wireframe Sketch Recognition Guide">
+  <defs>
+    <linearGradient id="cardBg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#0B0F19" />
+    </linearGradient>
+  </defs>
+
+  <rect width="1120" height="220" rx="16" fill="#0B0F19" stroke="#1E293B" stroke-width="1.5" />
+  <text x="560" y="32" text-anchor="middle" fill="#F8FAFC" font-family="Inter, -apple-system, sans-serif" font-size="14" font-weight="700" letter-spacing="0.4">
+    SKETCH RECOGNITION CONVENTIONS — DRAW ON PAPER OR CANVAS
+  </text>
+
+  <!-- Card 1: Image Box -->
+  <g transform="translate(24, 52)">
+    <rect width="200" height="146" rx="12" fill="url(#cardBg)" stroke="#1E293B" />
+    <rect x="46" y="18" width="108" height="62" rx="4" fill="none" stroke="#38BDF8" stroke-width="2" />
+    <line x1="46" y1="18" x2="154" y2="80" stroke="#38BDF8" stroke-width="1.5" />
+    <line x1="154" y1="18" x2="46" y2="80" stroke="#38BDF8" stroke-width="1.5" />
+    <text x="100" y="106" text-anchor="middle" fill="#E2E8F0" font-family="Inter, sans-serif" font-size="12" font-weight="600">Box with "X"</text>
+    <text x="100" y="124" text-anchor="middle" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10.5">→ High-Res Unsplash Image</text>
+  </g>
+
+  <!-- Card 2: Button -->
+  <g transform="translate(242, 52)">
+    <rect width="200" height="146" rx="12" fill="url(#cardBg)" stroke="#1E293B" />
+    <rect x="40" y="30" width="120" height="38" rx="19" fill="none" stroke="#818CF8" stroke-width="2" />
+    <text x="100" y="53" text-anchor="middle" fill="#818CF8" font-family="Inter, sans-serif" font-size="12" font-weight="600">Submit</text>
+    <text x="100" y="106" text-anchor="middle" fill="#E2E8F0" font-family="Inter, sans-serif" font-size="12" font-weight="600">Pill / Labeled Box</text>
+    <text x="100" y="124" text-anchor="middle" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10.5">→ Interactive Hover Button</text>
+  </g>
+
+  <!-- Card 3: Lines -->
+  <g transform="translate(460, 52)">
+    <rect width="200" height="146" rx="12" fill="url(#cardBg)" stroke="#1E293B" />
+    <line x1="36" y1="30" x2="164" y2="30" stroke="#A855F7" stroke-width="3.5" stroke-linecap="round" />
+    <line x1="36" y1="48" x2="148" y2="48" stroke="#64748B" stroke-width="2" stroke-linecap="round" />
+    <line x1="36" y1="62" x2="158" y2="62" stroke="#64748B" stroke-width="2" stroke-linecap="round" />
+    <line x1="36" y1="76" x2="124" y2="76" stroke="#64748B" stroke-width="2" stroke-linecap="round" />
+    <text x="100" y="106" text-anchor="middle" fill="#E2E8F0" font-family="Inter, sans-serif" font-size="12" font-weight="600">Horizontal Lines</text>
+    <text x="100" y="124" text-anchor="middle" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10.5">→ Headings &amp; Body Copy</text>
+  </g>
+
+  <!-- Card 4: Form Input -->
+  <g transform="translate(678, 52)">
+    <rect width="200" height="146" rx="12" fill="url(#cardBg)" stroke="#1E293B" />
+    <rect x="30" y="32" width="140" height="34" rx="6" fill="none" stroke="#34D399" stroke-width="2" />
+    <line x1="42" y1="49" x2="110" y2="49" stroke="#34D399" stroke-width="1.5" stroke-dasharray="3,3" />
+    <text x="100" y="106" text-anchor="middle" fill="#E2E8F0" font-family="Inter, sans-serif" font-size="12" font-weight="600">Bordered Field</text>
+    <text x="100" y="124" text-anchor="middle" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10.5">→ Validated Input + Toast</text>
+  </g>
+
+  <!-- Card 5: Avatar / Icons -->
+  <g transform="translate(896, 52)">
+    <rect width="200" height="146" rx="12" fill="url(#cardBg)" stroke="#1E293B" />
+    <circle cx="64" cy="49" r="18" fill="none" stroke="#F472B6" stroke-width="2" />
+    <line x1="114" y1="36" x2="152" y2="36" stroke="#F472B6" stroke-width="2.5" stroke-linecap="round" />
+    <line x1="114" y1="49" x2="152" y2="49" stroke="#F472B6" stroke-width="2.5" stroke-linecap="round" />
+    <line x1="114" y1="62" x2="152" y2="62" stroke="#F472B6" stroke-width="2.5" stroke-linecap="round" />
+    <text x="100" y="106" text-anchor="middle" fill="#E2E8F0" font-family="Inter, sans-serif" font-size="12" font-weight="600">Circles &amp; 3 Bars</text>
+    <text x="100" y="124" text-anchor="middle" fill="#94A3B8" font-family="Inter, sans-serif" font-size="10.5">→ Lucide Icons &amp; Mobile Nav</text>
+  </g>
+</svg>
