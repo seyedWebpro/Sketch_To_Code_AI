@@ -197,14 +197,17 @@ def remove_shadows_and_enhance(image: np.ndarray) -> np.ndarray:
     
     return sharpened
 
-def process_sketch_pipeline(image_bytes: bytes) -> Dict[str, Any]:
+def process_sketch_pipeline(image_bytes: bytes, input_mode: str = "paper") -> Dict[str, Any]:
     """
     End-to-end processing pipeline:
     1. Decodes raw bytes to OpenCV image (supports PNG, JPG, WEBP, RGBA).
-    2. Detects paper borders with edge-padding.
-    3. Flattens perspective if corners are found.
-    4. Eliminates shadows with morphological division and CLAHE.
-    5. Returns processed image bytes and diagnostic metadata.
+    2. If input_mode == "digital" (Canvas, Paint, Figma, Screenshot):
+       - Skips perspective warp and shadow removal for maximum speed and crispness.
+    3. Otherwise ("paper" / "auto"):
+       - Detects paper borders with edge-padding.
+       - Flattens perspective if corners are found.
+       - Eliminates shadows with morphological division and CLAHE.
+    4. Returns processed image bytes and diagnostic metadata.
     """
     # Convert bytes to numpy array
     nparr = np.frombuffer(image_bytes, np.uint8)
@@ -214,7 +217,22 @@ def process_sketch_pipeline(image_bytes: bytes) -> Dict[str, Any]:
         raise ValueError("Could not decode image from provided bytes.")
         
     orig_h, orig_w = image.shape[:2]
-    
+
+    if input_mode == "digital":
+        sharpness_score = compute_image_sharpness(image)
+        success, buffer = cv2.imencode(".jpg", image, [int(cv2.IMWRITE_JPEG_QUALITY), 96])
+        if not success:
+            raise RuntimeError("Failed to encode digital image to JPEG.")
+        return {
+            "processed_bytes": buffer.tobytes(),
+            "detected_paper": False,
+            "mode": "digital",
+            "sharpness_score": round(sharpness_score, 1),
+            "is_blurry": False,
+            "original_shape": {"width": orig_w, "height": orig_h},
+            "processed_shape": {"width": orig_w, "height": orig_h}
+        }
+        
     # Detect paper
     paper_pts = detect_paper_contour(image)
     detected_paper = paper_pts is not None
@@ -242,6 +260,7 @@ def process_sketch_pipeline(image_bytes: bytes) -> Dict[str, Any]:
     return {
         "processed_bytes": buffer.tobytes(),
         "detected_paper": detected_paper,
+        "mode": "paper",
         "sharpness_score": round(sharpness_score, 1),
         "is_blurry": is_blurry,
         "original_shape": {"width": orig_w, "height": orig_h},

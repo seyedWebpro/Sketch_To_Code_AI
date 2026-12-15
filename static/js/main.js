@@ -5,7 +5,7 @@
 // Application State
 const state = {
     webcamStream: null,
-    currentInputMode: 'webcam', // 'webcam' | 'upload'
+    currentInputMode: 'webcam', // 'webcam' | 'upload' | 'canvas'
     selectedFile: null,
     selectedCameraId: '',
     generatedHtml: '',
@@ -16,7 +16,18 @@ const state = {
     isProcessing: false,
     apiKeyConfigured: false,
     rawImageUrl: '',
-    procImageUrl: ''
+    procImageUrl: '',
+    canvas: {
+        tool: 'pen', // 'pen' | 'rect' | 'circle' | 'imageBox' | 'line' | 'eraser'
+        color: '#0f172a',
+        lineWidth: 4,
+        isDrawing: false,
+        startX: 0,
+        startY: 0,
+        snapshot: null,
+        undoStack: [],
+        maxUndo: 25
+    }
 };
 
 // DOM Elements
@@ -24,6 +35,8 @@ const elements = {
     webcamVideo: document.getElementById('webcamVideo'),
     webcamContainer: document.getElementById('webcamContainer'),
     uploadContainer: document.getElementById('uploadContainer'),
+    canvasContainer: document.getElementById('canvasContainer'),
+    cameraControlsBar: document.getElementById('cameraControlsBar'),
     cameraOffline: document.getElementById('cameraOffline'),
     btnStartCamera: document.getElementById('btnStartCamera'),
     cameraSelect: document.getElementById('cameraSelect'),
@@ -32,11 +45,17 @@ const elements = {
     countdownNumber: document.getElementById('countdownNumber'),
     tabWebcam: document.getElementById('tabWebcam'),
     tabUpload: document.getElementById('tabUpload'),
+    tabCanvas: document.getElementById('tabCanvas'),
     dropZone: document.getElementById('dropZone'),
     fileInput: document.getElementById('fileInput'),
     uploadedImage: document.getElementById('uploadedImage'),
     uploadPreviewWrapper: document.getElementById('uploadPreviewWrapper'),
     btnClearUpload: document.getElementById('btnClearUpload'),
+    chkDigitalCleanMode: document.getElementById('chkDigitalCleanMode'),
+    sketchCanvas: document.getElementById('sketchCanvas'),
+    canvasStrokeWidth: document.getElementById('canvasStrokeWidth'),
+    btnCanvasUndo: document.getElementById('btnCanvasUndo'),
+    btnCanvasClear: document.getElementById('btnCanvasClear'),
     btnCaptureAndConvert: document.getElementById('btnCaptureAndConvert'),
     btnConvertText: document.getElementById('btnConvertText'),
     customPrompt: document.getElementById('customPrompt'),
@@ -87,6 +106,7 @@ const elements = {
 
 // Initialize Application
 document.addEventListener('DOMContentLoaded', async () => {
+    initDigitalCanvas();
     setupEventListeners();
     await checkApiStatus();
     startWebcam();
@@ -229,26 +249,237 @@ function captureWebcamFrame() {
     });
 }
 
-// Setup Event Listeners
-function setupEventListeners() {
-    // Mode Switcher (Webcam vs Upload)
-    elements.tabWebcam.addEventListener('click', () => {
-        state.currentInputMode = 'webcam';
-        elements.tabWebcam.className = 'flex-1 py-2 text-xs font-semibold rounded-lg bg-indigo-600 text-white flex items-center justify-center gap-2 transition shadow-sm';
-        elements.tabUpload.className = 'flex-1 py-2 text-xs font-semibold rounded-lg text-slate-400 hover:text-slate-200 flex items-center justify-center gap-2 transition';
-        elements.webcamContainer.classList.remove('hidden');
-        elements.uploadContainer.classList.add('hidden');
+// Switch Input Mode ('webcam' | 'upload' | 'canvas')
+function switchInputMode(mode) {
+    state.currentInputMode = mode;
+    const activeTabCls = 'flex-1 py-2 text-xs font-semibold rounded-lg bg-indigo-600 text-white flex items-center justify-center gap-1.5 transition shadow-sm';
+    const inactiveTabCls = 'flex-1 py-2 text-xs font-semibold rounded-lg text-slate-400 hover:text-slate-200 flex items-center justify-center gap-1.5 transition';
+
+    elements.tabWebcam.className = mode === 'webcam' ? activeTabCls : inactiveTabCls;
+    elements.tabUpload.className = mode === 'upload' ? activeTabCls : inactiveTabCls;
+    if (elements.tabCanvas) {
+        elements.tabCanvas.className = mode === 'canvas' ? activeTabCls : inactiveTabCls;
+    }
+
+    elements.webcamContainer.classList.toggle('hidden', mode !== 'webcam');
+    if (elements.cameraControlsBar) {
+        elements.cameraControlsBar.classList.toggle('hidden', mode !== 'webcam');
+    }
+    elements.uploadContainer.classList.toggle('hidden', mode !== 'upload');
+    if (elements.canvasContainer) {
+        elements.canvasContainer.classList.toggle('hidden', mode !== 'canvas');
+    }
+
+    if (mode === 'webcam') {
         elements.btnConvertText.textContent = 'ثبت عکس و تبدیل به نرم‌افزار زنده (کلید Space)';
         if (!state.webcamStream) startWebcam();
+    } else if (mode === 'upload') {
+        elements.btnConvertText.textContent = 'تبدیل تصویر بارگذاری‌شده به نرم‌افزار زنده';
+    } else {
+        elements.btnConvertText.textContent = 'تبدیل نقاشی دیجیتال به نرم‌افزار زنده';
+    }
+}
+
+// Initialize In-Browser Digital Drawing Canvas
+function initDigitalCanvas() {
+    const canvas = elements.sketchCanvas;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+
+    const fillWhiteBackground = () => {
+        ctx.save();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.restore();
+    };
+
+    const pushUndo = () => {
+        state.canvas.undoStack.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+        if (state.canvas.undoStack.length > state.canvas.maxUndo) {
+            state.canvas.undoStack.shift();
+        }
+    };
+
+    fillWhiteBackground();
+    pushUndo();
+
+    const getCanvasCoords = (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / Math.max(rect.width, 1);
+        const scaleY = canvas.height / Math.max(rect.height, 1);
+        return {
+            x: (e.clientX - rect.left) * scaleX,
+            y: (e.clientY - rect.top) * scaleY
+        };
+    };
+
+    const drawShape = (x, y) => {
+        const { tool, color, lineWidth, startX, startY } = state.canvas;
+        ctx.strokeStyle = tool === 'eraser' ? '#ffffff' : color;
+        ctx.lineWidth = tool === 'eraser' ? lineWidth * 4 : lineWidth;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        if (tool === 'rect' || tool === 'imageBox') {
+            const w = x - startX;
+            const h = y - startY;
+            ctx.strokeRect(startX, startY, w, h);
+            if (tool === 'imageBox') {
+                ctx.beginPath();
+                ctx.moveTo(startX, startY);
+                ctx.lineTo(x, y);
+                ctx.moveTo(x, startY);
+                ctx.lineTo(startX, y);
+                ctx.stroke();
+            }
+        } else if (tool === 'circle') {
+            const radius = Math.hypot(x - startX, y - startY);
+            ctx.beginPath();
+            ctx.arc(startX, startY, radius, 0, Math.PI * 2);
+            ctx.stroke();
+        } else if (tool === 'line') {
+            ctx.beginPath();
+            ctx.moveTo(startX, startY);
+            ctx.lineTo(x, y);
+            ctx.stroke();
+        }
+    };
+
+    canvas.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        canvas.setPointerCapture(e.pointerId);
+        const { x, y } = getCanvasCoords(e);
+        state.canvas.isDrawing = true;
+        state.canvas.startX = x;
+        state.canvas.startY = y;
+        state.canvas.snapshot = ctx.getImageData(0, 0, canvas.width, canvas.height);
+
+        if (state.canvas.tool === 'pen' || state.canvas.tool === 'eraser') {
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+        }
     });
 
-    elements.tabUpload.addEventListener('click', () => {
-        state.currentInputMode = 'upload';
-        elements.tabUpload.className = 'flex-1 py-2 text-xs font-semibold rounded-lg bg-indigo-600 text-white flex items-center justify-center gap-2 transition shadow-sm';
-        elements.tabWebcam.className = 'flex-1 py-2 text-xs font-semibold rounded-lg text-slate-400 hover:text-slate-200 flex items-center justify-center gap-2 transition';
-        elements.uploadContainer.classList.remove('hidden');
-        elements.webcamContainer.classList.add('hidden');
-        elements.btnConvertText.textContent = 'تبدیل تصویر بارگذاری‌شده به نرم‌افزار زنده';
+    canvas.addEventListener('pointermove', (e) => {
+        if (!state.canvas.isDrawing) return;
+        const { x, y } = getCanvasCoords(e);
+        const { tool, color, lineWidth } = state.canvas;
+
+        if (tool === 'pen' || tool === 'eraser') {
+            ctx.strokeStyle = tool === 'eraser' ? '#ffffff' : color;
+            ctx.lineWidth = tool === 'eraser' ? lineWidth * 4 : lineWidth;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.lineTo(x, y);
+            ctx.stroke();
+        } else {
+            if (state.canvas.snapshot) {
+                ctx.putImageData(state.canvas.snapshot, 0, 0);
+            }
+            drawShape(x, y);
+        }
+    });
+
+    const stopDrawing = (e) => {
+        if (!state.canvas.isDrawing) return;
+        state.canvas.isDrawing = false;
+        if (state.canvas.tool !== 'pen' && state.canvas.tool !== 'eraser' && e.clientX !== undefined) {
+            const { x, y } = getCanvasCoords(e);
+            if (state.canvas.snapshot) {
+                ctx.putImageData(state.canvas.snapshot, 0, 0);
+            }
+            drawShape(x, y);
+        }
+        ctx.closePath();
+        pushUndo();
+    };
+
+    canvas.addEventListener('pointerup', stopDrawing);
+    canvas.addEventListener('pointercancel', stopDrawing);
+
+    // Tool Buttons
+    document.querySelectorAll('.canvas-tool-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            state.canvas.tool = btn.getAttribute('data-tool');
+            document.querySelectorAll('.canvas-tool-btn').forEach(b => {
+                b.className = 'canvas-tool-btn p-1.5 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white transition';
+            });
+            btn.className = 'canvas-tool-btn p-1.5 rounded-lg bg-indigo-600 text-white transition';
+        });
+    });
+
+    // Color Swatches
+    document.querySelectorAll('.canvas-color-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            state.canvas.color = btn.getAttribute('data-color');
+            document.querySelectorAll('.canvas-color-btn').forEach(b => {
+                b.classList.remove('ring-2', 'ring-indigo-400', 'ring-offset-1', 'ring-offset-slate-950');
+            });
+            btn.classList.add('ring-2', 'ring-indigo-400', 'ring-offset-1', 'ring-offset-slate-950');
+        });
+    });
+
+    if (elements.canvasStrokeWidth) {
+        elements.canvasStrokeWidth.addEventListener('change', (e) => {
+            state.canvas.lineWidth = parseInt(e.target.value, 10) || 4;
+        });
+    }
+
+    if (elements.btnCanvasUndo) {
+        elements.btnCanvasUndo.addEventListener('click', () => {
+            if (state.canvas.undoStack.length > 1) {
+                state.canvas.undoStack.pop();
+                const prev = state.canvas.undoStack[state.canvas.undoStack.length - 1];
+                ctx.putImageData(prev, 0, 0);
+            }
+        });
+    }
+
+    if (elements.btnCanvasClear) {
+        elements.btnCanvasClear.addEventListener('click', () => {
+            fillWhiteBackground();
+            pushUndo();
+            showToast('بوم طراحی پاک شد.', 'info');
+        });
+    }
+}
+
+function exportCanvasBlob() {
+    if (!elements.sketchCanvas) return Promise.resolve(null);
+    return new Promise((resolve) => {
+        elements.sketchCanvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.95);
+    });
+}
+
+// Setup Event Listeners
+function setupEventListeners() {
+    // Mode Switcher (Webcam vs Upload vs Digital Canvas)
+    elements.tabWebcam.addEventListener('click', () => switchInputMode('webcam'));
+    elements.tabUpload.addEventListener('click', () => switchInputMode('upload'));
+    if (elements.tabCanvas) {
+        elements.tabCanvas.addEventListener('click', () => switchInputMode('canvas'));
+    }
+
+    // Global Clipboard Paste (Ctrl+V / Cmd+V) for Screenshots, Paint & Figma
+    document.addEventListener('paste', (e) => {
+        const items = e.clipboardData && e.clipboardData.items;
+        if (!items) return;
+        for (const item of items) {
+            if (item.type && item.type.startsWith('image/')) {
+                const file = item.getAsFile();
+                if (file) {
+                    e.preventDefault();
+                    state.selectedFile = file;
+                    switchInputMode('upload');
+                    if (elements.chkDigitalCleanMode) {
+                        elements.chkDigitalCleanMode.checked = true;
+                    }
+                    showUploadedPreview(file);
+                    showToast('تصویر از کلیپ‌بورد دریافت شد (حالت دیجیتال تمیز فعال است)!', 'success');
+                    break;
+                }
+            }
+        }
     });
 
     elements.btnStartCamera.addEventListener('click', startWebcam);
@@ -502,6 +733,7 @@ function showUploadedPreview(file) {
 async function convertCurrentSketch() {
     if (state.isProcessing) return;
     let imageBlob = null;
+    let mode = 'paper';
     
     if (state.currentInputMode === 'webcam') {
         if (!state.webcamStream) {
@@ -514,27 +746,36 @@ async function convertCurrentSketch() {
         elements.webcamContainer.classList.add('scanning-active');
         imageBlob = await captureWebcamFrame();
         elements.webcamContainer.classList.remove('scanning-active');
+    } else if (state.currentInputMode === 'canvas') {
+        imageBlob = await exportCanvasBlob();
+        mode = 'digital';
     } else {
         if (!state.selectedFile) {
-            showToast('لطفاً ابتدا یک عکس انتخاب کنید.', 'error');
+            showToast('لطفاً ابتدا یک عکس انتخاب کنید یا با Ctrl+V بچسبانید.', 'error');
             return;
         }
         imageBlob = state.selectedFile;
+        if (elements.chkDigitalCleanMode && elements.chkDigitalCleanMode.checked) {
+            mode = 'digital';
+        }
     }
 
     if (!imageBlob) return;
-    await sendImageToApi(imageBlob);
+    await sendImageToApi(imageBlob, mode);
 }
 
 // API Call to Convert Image
-async function sendImageToApi(imageBlob) {
+async function sendImageToApi(imageBlob, mode = 'paper') {
     state.isProcessing = true;
     elements.loadingOverlay.classList.remove('hidden');
-    elements.loadingStatusText.textContent = 'تشخیص کادر با OpenCV و پردازش خطوط با Gemini Flash...';
+    elements.loadingStatusText.textContent = mode === 'digital'
+        ? 'پردازش سریع تصویر دیجیتال و تولید کد با Gemini Flash...'
+        : 'تشخیص کادر با OpenCV و پردازش خطوط با Gemini Flash...';
 
     const formData = new FormData();
     formData.append('file', imageBlob, 'sketch.jpg');
     formData.append('instruction', elements.customPrompt.value.trim());
+    formData.append('mode', mode);
 
     try {
         const response = await fetch('/api/convert', {
@@ -560,7 +801,10 @@ async function sendImageToApi(imageBlob) {
             elements.processedSnapshotThumb.src = data.processed_image_url;
             elements.cvInspectionDrawer.classList.remove('hidden');
             const sharpnessText = data.sharpness_score !== undefined ? ` (شفافیت: ${data.sharpness_score})` : '';
-            if (data.detected_paper) {
+            if (data.mode === 'digital') {
+                elements.cvStatusBadge.textContent = 'حالت دیجیتال تمیز (پردازش سریع)' + sharpnessText;
+                elements.cvStatusBadge.className = 'text-[10px] bg-indigo-500/10 text-indigo-400 px-2 py-0.5 rounded border border-indigo-500/20';
+            } else if (data.detected_paper) {
                 elements.cvStatusBadge.textContent = 'کادر کاغذ شناسایی و تراز شد' + sharpnessText;
                 elements.cvStatusBadge.className = 'text-[10px] bg-emerald-500/10 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/20';
             } else {

@@ -354,6 +354,19 @@ async def test_fastapi_full_endpoints():
             assert "processed_image_url" in data
             assert "sharpness_score" in data
 
+        # 10.5 Digital Clean Mode Multipart Upload Convert
+        sample_file = BASE_DIR / "static/samples/sample_landing.png"
+        with open(sample_file, "rb") as f:
+            files = {"file": ("digital_figma.png", f.read(), "image/png")}
+            res = await client.post("/api/convert", files=files, data={"instruction": "Clean SaaS UI", "mode": "digital"})
+            assert res.status_code == 200
+            data = res.json()
+            assert data["success"] is True
+            assert data["mode"] == "digital"
+            assert data["detected_paper"] is False
+            assert data["is_blurry"] is False
+            assert "html" in data
+
         # 11. Error handling: Corrupted / invalid file upload
         res = await client.post("/api/convert", files={"file": ("corrupt.bin", b"this is not an image at all", "application/octet-stream")})
         assert res.status_code == 400
@@ -399,6 +412,18 @@ def test_storage_cleanup():
         
     print("✓ Storage Test: Automatic LRU file pruning passed")
 
+def test_cv_digital_clean_mode():
+    """Tests fast Digital Clean Mode bypassing perspective warp and shadow removal."""
+    img = np.ones((450, 800, 3), dtype=np.uint8) * 255
+    cv2.rectangle(img, (50, 50), (750, 120), (15, 23, 42), 3)
+    _, enc = cv2.imencode(".png", img)
+    res = process_sketch_pipeline(enc.tobytes(), input_mode="digital")
+    assert res["mode"] == "digital"
+    assert res["detected_paper"] is False
+    assert res["is_blurry"] is False
+    assert res["original_shape"] == res["processed_shape"]
+    print("✓ CV Test 8: Digital Clean Mode pipeline passed")
+
 if __name__ == "__main__":
     print("\n🚀 RUNNING COMPREHENSIVE TEST SUITE (Sketch to Live Code AI)...")
     print("=" * 65)
@@ -409,6 +434,7 @@ if __name__ == "__main__":
     test_cv_sharpness_detection()
     test_cv_extreme_cases()
     test_sharpness_uniform_and_boundary_cases()
+    test_cv_digital_clean_mode()
     test_jsx_sanitization()
     test_image_placeholder_replacement()
     test_html_markdown_extraction_variations()

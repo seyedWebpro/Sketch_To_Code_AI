@@ -260,6 +260,54 @@ async def run_e2e_tests():
             print("  ✓ Isolated LocalStorage persistence verified inside iframe")
 
         # ----------------------------------------------------
+        # TEST 13: Digital Clean Mode Toggle in Upload Tab
+        # ----------------------------------------------------
+        print("▶ Test 13: Testing Upload tab & Digital Clean Mode toggle...")
+        await page.click("#tabUpload")
+        await expect(page.locator("#uploadContainer")).to_be_visible()
+        await expect(page.locator("#chkDigitalCleanMode")).to_be_visible()
+        await page.check("#chkDigitalCleanMode")
+        assert await page.is_checked("#chkDigitalCleanMode") is True
+        print("  ✓ Upload tab and Digital Clean Mode toggle verified")
+
+        # ----------------------------------------------------
+        # TEST 14: In-Browser Digital Whiteboard Canvas & Convert
+        # ----------------------------------------------------
+        print("▶ Test 14: Testing Digital Canvas drawing, tools & live conversion...")
+        await page.click("#tabCanvas")
+        await expect(page.locator("#canvasContainer")).to_be_visible()
+        await expect(page.locator("#sketchCanvas")).to_be_visible()
+
+        # Select Rectangle tool and draw a wireframe box on canvas
+        await page.click("#toolRect")
+        canvas_box = await page.locator("#sketchCanvas").bounding_box()
+        assert canvas_box is not None
+        cx = canvas_box["x"] + 60
+        cy = canvas_box["y"] + 40
+        await page.mouse.move(cx, cy)
+        await page.mouse.down()
+        await page.mouse.move(cx + 180, cy + 90)
+        await page.mouse.up()
+
+        # Select Image Box tool and draw an image placeholder
+        await page.click("#toolImageBox")
+        await page.mouse.move(cx + 210, cy)
+        await page.mouse.down()
+        await page.mouse.move(cx + 340, cy + 90)
+        await page.mouse.up()
+
+        # Convert Digital Canvas drawing to live software
+        async with page.expect_response(lambda r: "/api/convert" in r.url and r.status == 200, timeout=20000):
+            await page.click("#btnCaptureAndConvert")
+        await page.wait_for_selector("#loadingOverlay", state="hidden", timeout=15000)
+
+        # Verify OpenCV inspection drawer shows Digital Clean Mode badge
+        await expect(page.locator("#cvInspectionDrawer")).to_be_visible()
+        cv_badge_text = await page.text_content("#cvStatusBadge")
+        assert "دیجیتال" in cv_badge_text, f"Expected digital badge, got: {cv_badge_text}"
+        print(f"  ✓ Digital Canvas converted to live app ({cv_badge_text})")
+
+        # ----------------------------------------------------
         # Capture Final Screenshot Evidence
         # ----------------------------------------------------
         final_shot = SCREENSHOT_DIR / "playwright_e2e_verified.png"
@@ -269,7 +317,7 @@ async def run_e2e_tests():
         await browser.close()
 
     print("=" * 65)
-    print("🎉 ALL 12 PLAYWRIGHT E2E TESTS COMPLETED WITH 100% SUCCESS!\n")
+    print("🎉 ALL 14 PLAYWRIGHT E2E TESTS COMPLETED WITH 100% SUCCESS!\n")
 
 if __name__ == "__main__":
     asyncio.run(run_e2e_tests())

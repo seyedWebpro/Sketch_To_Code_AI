@@ -166,12 +166,13 @@ async def refine_code_endpoint(payload: RefinePayload):
 async def convert_sketch(
     file: UploadFile = File(...),
     instruction: Optional[str] = Form(None),
-    model: Optional[str] = Form(None)
+    model: Optional[str] = Form(None),
+    mode: Optional[str] = Form("paper")
 ):
     """
     Main conversion endpoint:
-    1. Reads raw sketch bytes (from webcam snapshot or file upload).
-    2. Runs OpenCV paper contour detection, perspective warp, shadow elimination and CLAHE enhancement.
+    1. Reads raw sketch bytes (from webcam snapshot, file upload, clipboard paste, or digital canvas).
+    2. Runs OpenCV preprocessing (or fast Digital Clean Mode when mode == "digital").
     3. Sends enhanced drawing to Gemini Vision model.
     4. Cleans and enriches generated code (JSX sanitization, RTL, Vazirmatn font, Tailwind, Lucide, JS state).
     5. Returns URLs for inspection and live running code.
@@ -195,9 +196,11 @@ async def convert_sketch(
         with open(raw_path, "wb") as f:
             f.write(raw_bytes)
             
+        input_mode = "digital" if (mode and mode.strip().lower() == "digital") else "paper"
+
         # Run Computer Vision Preprocessing Pipeline
         try:
-            cv_result = process_sketch_pipeline(raw_bytes)
+            cv_result = process_sketch_pipeline(raw_bytes, input_mode=input_mode)
         except ValueError as ve:
             raise HTTPException(status_code=400, detail=f"فایل انتخاب شده تصویر معتبری نیست: {str(ve)}")
             
@@ -212,9 +215,14 @@ async def convert_sketch(
         cleanup_old_uploads()
             
         # Send to Vision LLM
+        effective_instruction = instruction or ""
+        if input_mode == "digital":
+            digital_hint = "Input is a clean digital wireframe/UI design (Canvas/Paint/Figma/Screenshot). Preserve crisp structure and exact layout proportions."
+            effective_instruction = f"{digital_hint}\n{effective_instruction}".strip()
+
         llm_result = await generate_code_from_sketch(
             image_bytes=processed_bytes,
-            custom_instruction=instruction or "",
+            custom_instruction=effective_instruction,
             model_name=model or DEFAULT_MODEL
         )
         
@@ -224,6 +232,7 @@ async def convert_sketch(
             "model_used": llm_result.get("model_used", DEFAULT_MODEL),
             "message": llm_result.get("message", "کد با موفقیت تولید شد."),
             "detected_paper": detected_paper,
+            "mode": cv_result.get("mode", input_mode),
             "raw_image_url": f"/uploads/{raw_filename}",
             "processed_image_url": f"/uploads/{proc_filename}",
             "original_shape": cv_result["original_shape"],
