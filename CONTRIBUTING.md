@@ -6,7 +6,7 @@ Thank you for your interest in contributing! Whether you're improving the OpenCV
 
 ```bash
 # 1. Fork & clone the repository
-git clone https://github.com/<your-username>/Sketch_To_Code_AI.git
+git clone https://github.com/seyedWebpro/Sketch_To_Code_AI.git
 cd Sketch_To_Code_AI
 
 # 2. Create a virtual environment and install dependencies

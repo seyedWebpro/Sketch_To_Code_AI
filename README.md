@@ -14,6 +14,7 @@
 [![Gemini 2.0 Flash](https://img.shields.io/badge/Gemini_2.0-Flash_Vision-4285F4?style=for-the-badge&logo=google&logoColor=white)](https://ai.google.dev/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-CDN-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10B981?style=for-the-badge)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/seyedWebpro/Sketch_To_Code_AI/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/seyedWebpro/Sketch_To_Code_AI/actions/workflows/ci.yml)
 
 [**English**](README.md) · [**فارسی (Persian)**](README.fa.md) · [**Architecture**](#architecture) · [**Quick Start**](#quick-start) · [**API Reference**](#api-reference) · [**Contributing**](CONTRIBUTING.md)
 
@@ -102,7 +103,7 @@ Three pre-packaged wireframe samples are included in `static/samples/` and acces
 ### Option 1: One-Command Launch (macOS / Linux)
 
 ```bash
-git clone https://github.com/<your-username>/Sketch_To_Code_AI.git
+git clone https://github.com/seyedWebpro/Sketch_To_Code_AI.git
 cd Sketch_To_Code_AI
 ./run.sh
 ```
