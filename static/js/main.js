@@ -1,108 +1,14 @@
 /**
- * Sketch to Live Code AI - Client Controller v2.1
+ * Sketch to Live Code AI - Modular Client Orchestrator v2.2
  */
+import { state, elements } from './modules/state.js';
+import { showToast } from './modules/toast.js';
+import { readSseStream } from './modules/sse.js';
+import { startWebcam, runCountdown, captureWebcamFrame, clearContourOverlay } from './modules/webcam.js';
+import { initDigitalCanvas, exportCanvasBlob } from './modules/canvas.js';
 
-// Application State
-const state = {
-    webcamStream: null,
-    currentInputMode: 'webcam', // 'webcam' | 'upload' | 'canvas'
-    selectedFile: null,
-    selectedCameraId: '',
-    generatedHtml: '',
-    generatedReactJsx: '',
-    activeCodeTab: 'html', // 'html' | 'react'
-    history: [], // For iterative refinement Undo stack
-    maxHistory: 15,
-    isProcessing: false,
-    apiKeyConfigured: false,
-    rawImageUrl: '',
-    procImageUrl: '',
-    canvas: {
-        tool: 'pen', // 'pen' | 'rect' | 'circle' | 'imageBox' | 'line' | 'eraser'
-        color: '#0f172a',
-        lineWidth: 4,
-        isDrawing: false,
-        startX: 0,
-        startY: 0,
-        snapshot: null,
-        undoStack: [],
-        maxUndo: 25
-    }
-};
-
-// DOM Elements
-const elements = {
-    webcamVideo: document.getElementById('webcamVideo'),
-    webcamContainer: document.getElementById('webcamContainer'),
-    uploadContainer: document.getElementById('uploadContainer'),
-    canvasContainer: document.getElementById('canvasContainer'),
-    cameraControlsBar: document.getElementById('cameraControlsBar'),
-    cameraOffline: document.getElementById('cameraOffline'),
-    btnStartCamera: document.getElementById('btnStartCamera'),
-    cameraSelect: document.getElementById('cameraSelect'),
-    chkCountdown: document.getElementById('chkCountdown'),
-    countdownOverlay: document.getElementById('countdownOverlay'),
-    countdownNumber: document.getElementById('countdownNumber'),
-    tabWebcam: document.getElementById('tabWebcam'),
-    tabUpload: document.getElementById('tabUpload'),
-    tabCanvas: document.getElementById('tabCanvas'),
-    dropZone: document.getElementById('dropZone'),
-    fileInput: document.getElementById('fileInput'),
-    uploadedImage: document.getElementById('uploadedImage'),
-    uploadPreviewWrapper: document.getElementById('uploadPreviewWrapper'),
-    btnClearUpload: document.getElementById('btnClearUpload'),
-    chkDigitalCleanMode: document.getElementById('chkDigitalCleanMode'),
-    sketchCanvas: document.getElementById('sketchCanvas'),
-    canvasStrokeWidth: document.getElementById('canvasStrokeWidth'),
-    btnCanvasUndo: document.getElementById('btnCanvasUndo'),
-    btnCanvasClear: document.getElementById('btnCanvasClear'),
-    btnCaptureAndConvert: document.getElementById('btnCaptureAndConvert'),
-    btnConvertText: document.getElementById('btnConvertText'),
-    customPrompt: document.getElementById('customPrompt'),
-    liveFrame: document.getElementById('liveFrame'),
-    frameWrapper: document.getElementById('frameWrapper'),
-    rawCodeTextarea: document.getElementById('rawCodeTextarea'),
-    codeLengthBadge: document.getElementById('codeLengthBadge'),
-    loadingOverlay: document.getElementById('loadingOverlay'),
-    loadingStatusText: document.getElementById('loadingStatusText'),
-    refinePromptInput: document.getElementById('refinePromptInput'),
-    btnSendRefinement: document.getElementById('btnSendRefinement'),
-    btnUndoRefine: document.getElementById('btnUndoRefine'),
-    btnViewDesktop: document.getElementById('btnViewDesktop'),
-    btnViewTablet: document.getElementById('btnViewTablet'),
-    btnViewMobile: document.getElementById('btnViewMobile'),
-    tabPreview: document.getElementById('tabPreview'),
-    tabCode: document.getElementById('tabCode'),
-    codePanel: document.getElementById('codePanel'),
-    btnCopyCode: document.getElementById('btnCopyCode'),
-    btnDownloadHtml: document.getElementById('btnDownloadHtml'),
-    btnOpenNewTab: document.getElementById('btnOpenNewTab'),
-    btnOpenApiModal: document.getElementById('btnOpenApiModal'),
-    btnCloseApiModal: document.getElementById('btnCloseApiModal'),
-    apiKeyModal: document.getElementById('apiKeyModal'),
-    inputApiKey: document.getElementById('inputApiKey'),
-    btnSaveApiKey: document.getElementById('btnSaveApiKey'),
-    apiKeyStatusText: document.getElementById('apiKeyStatusText'),
-    btnSampleGallery: document.getElementById('btnSampleGallery'),
-    sampleGalleryModal: document.getElementById('sampleGalleryModal'),
-    btnCloseGalleryModal: document.getElementById('btnCloseGalleryModal'),
-    cvInspectionDrawer: document.getElementById('cvInspectionDrawer'),
-    rawSnapshotThumb: document.getElementById('rawSnapshotThumb'),
-    processedSnapshotThumb: document.getElementById('processedSnapshotThumb'),
-    cvStatusBadge: document.getElementById('cvStatusBadge'),
-    systemToast: document.getElementById('systemToast'),
-    toastMessage: document.getElementById('toastMessage'),
-    toastIcon: document.getElementById('toastIcon'),
-    subtabHtml: document.getElementById('subtabHtml'),
-    subtabReact: document.getElementById('subtabReact'),
-    btnApplyCodeChanges: document.getElementById('btnApplyCodeChanges'),
-    btnZoomRaw: document.getElementById('btnZoomRaw'),
-    btnZoomProc: document.getElementById('btnZoomProc'),
-    cvLightboxModal: document.getElementById('cvLightboxModal'),
-    btnCloseCvLightbox: document.getElementById('btnCloseCvLightbox'),
-    lightboxRawImg: document.getElementById('lightboxRawImg'),
-    lightboxProcImg: document.getElementById('lightboxProcImg')
-};
+// Expose state for E2E regression checks and debugging
+window.state = state;
 
 // Initialize Application
 document.addEventListener('DOMContentLoaded', async () => {
@@ -112,27 +18,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     startWebcam();
     loadDefaultInitialApp();
 });
-
-// Toast notification helper
-function showToast(message, type = 'success') {
-    elements.toastMessage.textContent = message;
-    if (type === 'error') {
-        elements.toastIcon.setAttribute('data-lucide', 'alert-circle');
-        elements.toastIcon.className = 'w-4 h-4 text-rose-400';
-    } else if (type === 'info') {
-        elements.toastIcon.setAttribute('data-lucide', 'info');
-        elements.toastIcon.className = 'w-4 h-4 text-indigo-400';
-    } else {
-        elements.toastIcon.setAttribute('data-lucide', 'check-circle');
-        elements.toastIcon.className = 'w-4 h-4 text-emerald-400';
-    }
-    lucide.createIcons();
-    
-    elements.systemToast.classList.remove('opacity-0', 'pointer-events-none');
-    setTimeout(() => {
-        elements.systemToast.classList.add('opacity-0', 'pointer-events-none');
-    }, 3200);
-}
 
 // Check Backend API Status
 async function checkApiStatus() {
@@ -154,103 +39,6 @@ async function checkApiStatus() {
     }
 }
 
-// Enumerate and Populate Available Cameras
-async function populateCameraDevices() {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
-    try {
-        const devices = await navigator.mediaDevices.enumerateDevices();
-        const videoDevices = devices.filter(d => d.kind === 'videoinput');
-        if (elements.cameraSelect) {
-            elements.cameraSelect.innerHTML = '';
-            if (videoDevices.length === 0) {
-                const opt = document.createElement('option');
-                opt.value = '';
-                opt.textContent = 'دوربینی یافت نشد';
-                elements.cameraSelect.appendChild(opt);
-                return;
-            }
-            videoDevices.forEach((device, index) => {
-                const opt = document.createElement('option');
-                opt.value = device.deviceId;
-                opt.textContent = device.label || `وب‌کم ${index + 1}`;
-                if (state.selectedCameraId === device.deviceId || (!state.selectedCameraId && index === 0)) {
-                    opt.selected = true;
-                }
-                elements.cameraSelect.appendChild(opt);
-            });
-        }
-    } catch (err) {
-        console.warn('Error enumerating video devices:', err);
-    }
-}
-
-// Start Webcam Feed with optional deviceId
-async function startWebcam(deviceId = null) {
-    try {
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-            throw new Error('Webcam not supported in browser');
-        }
-
-        // Stop existing active tracks
-        if (state.webcamStream) {
-            state.webcamStream.getTracks().forEach(track => track.stop());
-        }
-
-        const constraints = {
-            video: deviceId 
-                ? { deviceId: { exact: deviceId } } 
-                : { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
-            audio: false
-        };
-
-        const stream = await navigator.mediaDevices.getUserMedia(constraints);
-        state.webcamStream = stream;
-        elements.webcamVideo.srcObject = stream;
-        elements.cameraOffline.classList.add('hidden');
-
-        // Refresh camera list with granted permissions (labels now available)
-        await populateCameraDevices();
-
-    } catch (err) {
-        console.warn('Could not access webcam:', err);
-        elements.cameraOffline.classList.remove('hidden');
-    }
-}
-
-// 3-Second Anti-Shake Countdown Animation
-async function runCountdown(seconds = 3) {
-    if (!elements.countdownOverlay || !elements.countdownNumber) return;
-    elements.countdownOverlay.classList.remove('hidden');
-    for (let s = seconds; s > 0; s--) {
-        elements.countdownNumber.textContent = s;
-        elements.countdownNumber.classList.remove('animate-bounce');
-        void elements.countdownNumber.offsetWidth; // Force CSS reflow
-        elements.countdownNumber.classList.add('animate-bounce');
-        await new Promise(r => setTimeout(r, 1000));
-    }
-    elements.countdownOverlay.classList.add('hidden');
-}
-
-// Capture Snapshot from Webcam Video
-function captureWebcamFrame() {
-    if (!state.webcamStream) {
-        showToast('لطفاً ابتدا دوربین را فعال کنید یا عکسی بارگذاری نمایید.', 'error');
-        return Promise.resolve(null);
-    }
-    const canvas = document.createElement('canvas');
-    canvas.width = elements.webcamVideo.videoWidth || 1280;
-    canvas.height = elements.webcamVideo.videoHeight || 720;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(elements.webcamVideo, 0, 0, canvas.width, canvas.height);
-    
-    return new Promise((resolve) => {
-        canvas.toBlob((blob) => {
-            resolve(blob);
-        }, 'image/jpeg', 0.94);
-    });
-}
-
-// Switch Input Mode ('webcam' | 'upload' | 'canvas')
 function switchInputMode(mode) {
     state.currentInputMode = mode;
     const activeTabCls = 'flex-1 py-2 text-xs font-semibold rounded-lg bg-indigo-600 text-white flex items-center justify-center gap-1.5 transition shadow-sm';
@@ -275,184 +63,15 @@ function switchInputMode(mode) {
         elements.btnConvertText.textContent = 'ثبت عکس و تبدیل به نرم‌افزار زنده (کلید Space)';
         if (!state.webcamStream) startWebcam();
     } else if (mode === 'upload') {
+        clearContourOverlay();
         elements.btnConvertText.textContent = 'تبدیل تصویر بارگذاری‌شده به نرم‌افزار زنده';
     } else {
+        clearContourOverlay();
         elements.btnConvertText.textContent = 'تبدیل نقاشی دیجیتال به نرم‌افزار زنده';
     }
 }
 
 // Initialize In-Browser Digital Drawing Canvas
-function initDigitalCanvas() {
-    const canvas = elements.sketchCanvas;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-
-    const fillWhiteBackground = () => {
-        ctx.save();
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.restore();
-    };
-
-    const pushUndo = () => {
-        state.canvas.undoStack.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
-        if (state.canvas.undoStack.length > state.canvas.maxUndo) {
-            state.canvas.undoStack.shift();
-        }
-    };
-
-    fillWhiteBackground();
-    pushUndo();
-
-    const getCanvasCoords = (e) => {
-        const rect = canvas.getBoundingClientRect();
-        const scaleX = canvas.width / Math.max(rect.width, 1);
-        const scaleY = canvas.height / Math.max(rect.height, 1);
-        return {
-            x: (e.clientX - rect.left) * scaleX,
-            y: (e.clientY - rect.top) * scaleY
-        };
-    };
-
-    const drawShape = (x, y) => {
-        const { tool, color, lineWidth, startX, startY } = state.canvas;
-        ctx.strokeStyle = tool === 'eraser' ? '#ffffff' : color;
-        ctx.lineWidth = tool === 'eraser' ? lineWidth * 4 : lineWidth;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-
-        if (tool === 'rect' || tool === 'imageBox') {
-            const w = x - startX;
-            const h = y - startY;
-            ctx.strokeRect(startX, startY, w, h);
-            if (tool === 'imageBox') {
-                ctx.beginPath();
-                ctx.moveTo(startX, startY);
-                ctx.lineTo(x, y);
-                ctx.moveTo(x, startY);
-                ctx.lineTo(startX, y);
-                ctx.stroke();
-            }
-        } else if (tool === 'circle') {
-            const radius = Math.hypot(x - startX, y - startY);
-            ctx.beginPath();
-            ctx.arc(startX, startY, radius, 0, Math.PI * 2);
-            ctx.stroke();
-        } else if (tool === 'line') {
-            ctx.beginPath();
-            ctx.moveTo(startX, startY);
-            ctx.lineTo(x, y);
-            ctx.stroke();
-        }
-    };
-
-    canvas.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        canvas.setPointerCapture(e.pointerId);
-        const { x, y } = getCanvasCoords(e);
-        state.canvas.isDrawing = true;
-        state.canvas.startX = x;
-        state.canvas.startY = y;
-        state.canvas.snapshot = ctx.getImageData(0, 0, canvas.width, canvas.height);
-
-        if (state.canvas.tool === 'pen' || state.canvas.tool === 'eraser') {
-            ctx.beginPath();
-            ctx.moveTo(x, y);
-        }
-    });
-
-    canvas.addEventListener('pointermove', (e) => {
-        if (!state.canvas.isDrawing) return;
-        const { x, y } = getCanvasCoords(e);
-        const { tool, color, lineWidth } = state.canvas;
-
-        if (tool === 'pen' || tool === 'eraser') {
-            ctx.strokeStyle = tool === 'eraser' ? '#ffffff' : color;
-            ctx.lineWidth = tool === 'eraser' ? lineWidth * 4 : lineWidth;
-            ctx.lineCap = 'round';
-            ctx.lineJoin = 'round';
-            ctx.lineTo(x, y);
-            ctx.stroke();
-        } else {
-            if (state.canvas.snapshot) {
-                ctx.putImageData(state.canvas.snapshot, 0, 0);
-            }
-            drawShape(x, y);
-        }
-    });
-
-    const stopDrawing = (e) => {
-        if (!state.canvas.isDrawing) return;
-        state.canvas.isDrawing = false;
-        if (state.canvas.tool !== 'pen' && state.canvas.tool !== 'eraser' && e.clientX !== undefined) {
-            const { x, y } = getCanvasCoords(e);
-            if (state.canvas.snapshot) {
-                ctx.putImageData(state.canvas.snapshot, 0, 0);
-            }
-            drawShape(x, y);
-        }
-        ctx.closePath();
-        pushUndo();
-    };
-
-    canvas.addEventListener('pointerup', stopDrawing);
-    canvas.addEventListener('pointercancel', stopDrawing);
-
-    // Tool Buttons
-    document.querySelectorAll('.canvas-tool-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            state.canvas.tool = btn.getAttribute('data-tool');
-            document.querySelectorAll('.canvas-tool-btn').forEach(b => {
-                b.className = 'canvas-tool-btn p-1.5 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white transition';
-            });
-            btn.className = 'canvas-tool-btn p-1.5 rounded-lg bg-indigo-600 text-white transition';
-        });
-    });
-
-    // Color Swatches
-    document.querySelectorAll('.canvas-color-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            state.canvas.color = btn.getAttribute('data-color');
-            document.querySelectorAll('.canvas-color-btn').forEach(b => {
-                b.classList.remove('ring-2', 'ring-indigo-400', 'ring-offset-1', 'ring-offset-slate-950');
-            });
-            btn.classList.add('ring-2', 'ring-indigo-400', 'ring-offset-1', 'ring-offset-slate-950');
-        });
-    });
-
-    if (elements.canvasStrokeWidth) {
-        elements.canvasStrokeWidth.addEventListener('change', (e) => {
-            state.canvas.lineWidth = parseInt(e.target.value, 10) || 4;
-        });
-    }
-
-    if (elements.btnCanvasUndo) {
-        elements.btnCanvasUndo.addEventListener('click', () => {
-            if (state.canvas.undoStack.length > 1) {
-                state.canvas.undoStack.pop();
-                const prev = state.canvas.undoStack[state.canvas.undoStack.length - 1];
-                ctx.putImageData(prev, 0, 0);
-            }
-        });
-    }
-
-    if (elements.btnCanvasClear) {
-        elements.btnCanvasClear.addEventListener('click', () => {
-            fillWhiteBackground();
-            pushUndo();
-            showToast('بوم طراحی پاک شد.', 'info');
-        });
-    }
-}
-
-function exportCanvasBlob() {
-    if (!elements.sketchCanvas) return Promise.resolve(null);
-    return new Promise((resolve) => {
-        elements.sketchCanvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.95);
-    });
-}
-
-// Setup Event Listeners
 function setupEventListeners() {
     // Mode Switcher (Webcam vs Upload vs Digital Canvas)
     elements.tabWebcam.addEventListener('click', () => switchInputMode('webcam'));
@@ -780,13 +399,35 @@ async function convertCurrentSketch() {
     await sendImageToApi(imageBlob, mode);
 }
 
-// API Call to Convert Image
+function updateCvInspectionDrawer(cvData) {
+    state.rawImageUrl = cvData.raw_image_url;
+    state.procImageUrl = cvData.processed_image_url;
+
+    if (cvData.raw_image_url && cvData.processed_image_url) {
+        elements.rawSnapshotThumb.src = cvData.raw_image_url;
+        elements.processedSnapshotThumb.src = cvData.processed_image_url;
+        elements.cvInspectionDrawer.classList.remove('hidden');
+        const sharpnessText = cvData.sharpness_score !== undefined ? ` (شفافیت: ${cvData.sharpness_score})` : '';
+        if (cvData.mode === 'digital') {
+            elements.cvStatusBadge.textContent = 'حالت دیجیتال تمیز (پردازش سریع)' + sharpnessText;
+            elements.cvStatusBadge.className = 'text-[10px] bg-indigo-500/10 text-indigo-400 px-2 py-0.5 rounded border border-indigo-500/20';
+        } else if (cvData.detected_paper) {
+            elements.cvStatusBadge.textContent = 'کادر کاغذ شناسایی و تراز شد' + sharpnessText;
+            elements.cvStatusBadge.className = 'text-[10px] bg-emerald-500/10 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/20';
+        } else {
+            elements.cvStatusBadge.textContent = 'کادر کامل پردازش شد' + sharpnessText;
+            elements.cvStatusBadge.className = 'text-[10px] bg-blue-500/10 text-blue-400 px-2 py-0.5 rounded border border-blue-500/20';
+        }
+    }
+}
+
+// API Call to Convert Image (SSE Streaming)
 async function sendImageToApi(imageBlob, mode = 'paper') {
     state.isProcessing = true;
     elements.loadingOverlay.classList.remove('hidden');
     elements.loadingStatusText.textContent = mode === 'digital'
-        ? 'پردازش سریع تصویر دیجیتال و تولید کد با Gemini Flash...'
-        : 'تشخیص کادر با OpenCV و پردازش خطوط با Gemini Flash...';
+        ? 'پردازش سریع تصویر دیجیتال و اتصال به استریم جمینای...'
+        : 'تشخیص کادر با OpenCV و اتصال به استریم جمینای...';
 
     const formData = new FormData();
     formData.append('file', imageBlob, 'sketch.jpg');
@@ -794,7 +435,7 @@ async function sendImageToApi(imageBlob, mode = 'paper') {
     formData.append('mode', mode);
 
     try {
-        const response = await fetch('/api/convert', {
+        const response = await fetch('/api/convert/stream', {
             method: 'POST',
             body: formData
         });
@@ -804,36 +445,31 @@ async function sendImageToApi(imageBlob, mode = 'paper') {
             throw new Error(errData.detail || `خطای سرور: ${response.status}`);
         }
 
-        const data = await response.json();
-        
-        state.rawImageUrl = data.raw_image_url;
-        state.procImageUrl = data.processed_image_url;
+        let cvMeta = null;
+        let finalData = null;
 
-        // Render generated HTML into Live Iframe
-        renderApp(data.html);
-
-        // Update OpenCV Inspection Drawer
-        if (data.raw_image_url && data.processed_image_url) {
-            elements.rawSnapshotThumb.src = data.raw_image_url;
-            elements.processedSnapshotThumb.src = data.processed_image_url;
-            elements.cvInspectionDrawer.classList.remove('hidden');
-            const sharpnessText = data.sharpness_score !== undefined ? ` (شفافیت: ${data.sharpness_score})` : '';
-            if (data.mode === 'digital') {
-                elements.cvStatusBadge.textContent = 'حالت دیجیتال تمیز (پردازش سریع)' + sharpnessText;
-                elements.cvStatusBadge.className = 'text-[10px] bg-indigo-500/10 text-indigo-400 px-2 py-0.5 rounded border border-indigo-500/20';
-            } else if (data.detected_paper) {
-                elements.cvStatusBadge.textContent = 'کادر کاغذ شناسایی و تراز شد' + sharpnessText;
-                elements.cvStatusBadge.className = 'text-[10px] bg-emerald-500/10 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/20';
-            } else {
-                elements.cvStatusBadge.textContent = 'کادر کامل پردازش شد' + sharpnessText;
-                elements.cvStatusBadge.className = 'text-[10px] bg-blue-500/10 text-blue-400 px-2 py-0.5 rounded border border-blue-500/20';
+        await readSseStream(response, (event) => {
+            if (event.type === 'cv') {
+                cvMeta = event;
+                updateCvInspectionDrawer(event);
+                elements.loadingStatusText.textContent = 'در حال دریافت استریم کد از جمینای...';
+            } else if (event.type === 'chunk') {
+                elements.loadingStatusText.textContent = `در حال دریافت زنده کد... (${event.chars} کاراکتر)`;
+            } else if (event.type === 'done') {
+                finalData = event;
             }
+        });
+
+        if (!finalData || !finalData.html) {
+            throw new Error('پاسخی از استریم سرور دریافت نشد.');
         }
 
-        if (data.is_blurry) {
-            showToast(`⚠️ توجه: به نظر می‌رسد تصویر کمی تار است (شفافیت: ${data.sharpness_score}). برای کیفیت بالاتر دست خود را ثابت نگه دارید.`, 'info');
+        renderApp(finalData.html);
+
+        if (cvMeta && cvMeta.is_blurry) {
+            showToast(`⚠️ توجه: به نظر می‌رسد تصویر کمی تار است (شفافیت: ${cvMeta.sharpness_score}). برای کیفیت بالاتر دست خود را ثابت نگه دارید.`, 'info');
         } else {
-            showToast(data.message || 'نرم‌افزار زنده با موفقیت رندر شد!', 'success');
+            showToast(finalData.message || 'نرم‌افزار زنده با موفقیت رندر شد!', 'success');
         }
 
     } catch (err) {
@@ -845,7 +481,7 @@ async function sendImageToApi(imageBlob, mode = 'paper') {
     }
 }
 
-// Iterative Code Refinement (Surgical Patching)
+// Iterative Code Refinement (SSE Streaming Surgical Patching)
 async function sendRefinement() {
     if (state.isProcessing) return;
     const instruction = elements.refinePromptInput.value.trim();
@@ -865,7 +501,7 @@ async function sendRefinement() {
     elements.btnSendRefinement.disabled = true;
 
     try {
-        const response = await fetch('/api/refine', {
+        const response = await fetch('/api/refine/stream', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -879,8 +515,19 @@ async function sendRefinement() {
             throw new Error(errData.detail || `خطای سرور: ${response.status}`);
         }
 
-        const data = await response.json();
-        
+        let finalData = null;
+        await readSseStream(response, (event) => {
+            if (event.type === 'chunk') {
+                elements.loadingStatusText.textContent = `در حال دریافت اصلاحات... (${event.chars} کاراکتر)`;
+            } else if (event.type === 'done') {
+                finalData = event;
+            }
+        });
+
+        if (!finalData || !finalData.html) {
+            throw new Error('پاسخی از استریم اصلاح کد دریافت نشد.');
+        }
+
         // Push current HTML to undo stack
         state.history.push(state.generatedHtml);
         if (state.history.length > state.maxHistory) {
@@ -889,9 +536,9 @@ async function sendRefinement() {
         elements.btnUndoRefine.disabled = false;
 
         // Render refined HTML
-        renderApp(data.html);
+        renderApp(finalData.html);
         elements.refinePromptInput.value = '';
-        showToast(data.message || 'تغییرات با موفقیت روی کد اعمال شد!', 'success');
+        showToast(finalData.message || 'تغییرات با موفقیت روی کد اعمال شد!', 'success');
 
     } catch (err) {
         console.error('Refinement failed:', err);

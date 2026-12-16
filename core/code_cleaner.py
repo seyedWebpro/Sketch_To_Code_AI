@@ -67,10 +67,28 @@ def extract_html_code(raw_text: str) -> str:
             
     return code
 
+def _css_style_to_jsx(style_str: str) -> str:
+    """Converts inline CSS style string (e.g. 'color: red; font-size: 14px') to JSX style object."""
+    pairs = []
+    for decl in style_str.split(';'):
+        if ':' not in decl:
+            continue
+        prop, val = decl.split(':', 1)
+        prop = prop.strip()
+        val = val.strip().replace("'", "\\'")
+        if not prop or not val:
+            continue
+        parts = prop.split('-')
+        camel_prop = parts[0].lower() + ''.join(p.capitalize() for p in parts[1:])
+        pairs.append(f"{camel_prop}: '{val}'")
+    return "{ " + ", ".join(pairs) + " }"
+
+
 def convert_to_react_component(html_code: str, component_name: str = "LiveSketchApp") -> str:
     """
     Converts pure HTML code into a clean, ready-to-copy React (JSX) functional component.
-    Auto-closes void tags (input, img, br, hr) and replaces JSX attributes.
+    Auto-closes void tags, converts HTML attributes/styles/comments to JSX, and preserves
+    non-runtime script logic inside a useEffect hook.
     """
     safe_name = re.sub(r'[^A-Za-z0-9_$]', '', component_name or '')
     if not safe_name:
@@ -80,25 +98,100 @@ def convert_to_react_component(html_code: str, component_name: str = "LiveSketch
 
     body_match = re.search(r'<body[^>]*>([\s\S]*?)</body>', html_code, re.IGNORECASE)
     body_content = body_match.group(1).strip() if body_match else html_code
-    
-    # Strip runtime script tags from component body
-    body_content = re.sub(r'<script[\s\S]*?</script>', '', body_content, flags=re.IGNORECASE).strip()
-    
+
+    # Strip injected runtime toast container and runtime script block
+    body_content = re.sub(
+        r'<!--\s*Interactive Runtime[\s\S]*?<div id="__app_toast_container"[\s\S]*?</script>',
+        '',
+        body_content,
+        flags=re.IGNORECASE,
+    ).strip()
+
+    # Extract user-authored <script> blocks (non-CDN) to preserve inside useEffect
+    user_scripts = []
+    def _collect_script(match):
+        tag_attrs = match.group(1) or ''
+        script_body = (match.group(2) or '').strip()
+        if 'src=' not in tag_attrs.lower() and script_body:
+            user_scripts.append(script_body)
+        return ''
+
+    body_content = re.sub(
+        r'<script([^>]*)>([\s\S]*?)</script>',
+        _collect_script,
+        body_content,
+        flags=re.IGNORECASE,
+    ).strip()
+
+    # Convert HTML comments to JSX comments
+    body_content = re.sub(r'<!--([\s\S]*?)-->', lambda m: '{/*' + m.group(1) + '*/}', body_content)
+
     # Auto-close void tags for valid JSX syntax
     void_tags = ['input', 'img', 'br', 'hr', 'meta', 'link']
     for tag in void_tags:
         pattern = rf'<({tag}\b[^>]*?)(?<!/)>'
         body_content = re.sub(pattern, r'<\1 />', body_content, flags=re.IGNORECASE)
-        
-    # Convert class to className and for to htmlFor
-    jsx_content = re.sub(r'\bclass\s*=\s*', 'className=', body_content)
-    jsx_content = re.sub(r'\bfor\s*=\s*', 'htmlFor=', jsx_content)
-    
-    indented = "\n".join("    " + line for line in jsx_content.splitlines())
-    
-    react_code = f"""import React, {{ useState }} from 'react';
 
-export default function {safe_name}() {{
+    # Convert inline style="..." or style='...' to JSX style={{ ... }}
+    body_content = re.sub(
+        r"""\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')""",
+        lambda m: f"style={{{_css_style_to_jsx(m.group(1) if m.group(1) is not None else m.group(2))}}}",
+        body_content,
+        flags=re.IGNORECASE,
+    )
+
+    # Convert inline onclick / onsubmit strings to valid JSX arrow functions
+    body_content = re.sub(
+        r"""\bonclick\s*=\s*"([^"]*)" """,
+        lambda m: f"onClick={{() => {{ {m.group(1).strip()} }}}} ",
+        body_content,
+        flags=re.IGNORECASE,
+    )
+    body_content = re.sub(
+        r"""\bonclick\s*=\s*"([^"]*)"(?=[>\s/])""",
+        lambda m: f"onClick={{() => {{ {m.group(1).strip()} }}}}",
+        body_content,
+        flags=re.IGNORECASE,
+    )
+    body_content = re.sub(
+        r"""\bonsubmit\s*=\s*"([^"]*)"(?=[>\s/])""",
+        lambda m: f"onSubmit={{(e) => {{ e.preventDefault(); {m.group(1).strip()} }}}}",
+        body_content,
+        flags=re.IGNORECASE,
+    )
+
+    # Convert HTML & SVG attributes to JSX equivalents
+    attr_map = [
+        (r'\bclass\s*=\s*', 'className='),
+        (r'\bfor\s*=\s*', 'htmlFor='),
+        (r'\btabindex\s*=\s*', 'tabIndex='),
+        (r'\breadonly\b', 'readOnly'),
+        (r'\bmaxlength\s*=\s*', 'maxLength='),
+        (r'\bcolspan\s*=\s*', 'colSpan='),
+        (r'\browspan\s*=\s*', 'rowSpan='),
+        (r'\bstroke-width\s*=\s*', 'strokeWidth='),
+        (r'\bstroke-linecap\s*=\s*', 'strokeLinecap='),
+        (r'\bstroke-linejoin\s*=\s*', 'strokeLinejoin='),
+        (r'\bviewbox\s*=\s*', 'viewBox='),
+    ]
+    jsx_content = body_content
+    for pat, repl in attr_map:
+        jsx_content = re.sub(pat, repl, jsx_content, flags=re.IGNORECASE)
+
+    indented = "\n".join("    " + line for line in jsx_content.splitlines())
+
+    if user_scripts:
+        joined_scripts = "\n".join(user_scripts)
+        indented_script = "\n".join("    " + line for line in joined_scripts.splitlines())
+        imports = "import React, { useState, useEffect } from 'react';"
+        effect_block = f"\n  useEffect(() => {{\n{indented_script}\n  }}, []);\n"
+    else:
+        imports = "import React, { useState } from 'react';"
+        effect_block = ""
+
+    react_code = f"""{imports}
+
+export default function {safe_name}() {{{effect_block}
   return (
 {indented}
   );
@@ -160,10 +253,36 @@ def clean_and_enrich_code(raw_llm_code: str, title: str = "Live Generated App") 
     <style>
       /* Fallback basics */
       * { box-sizing: border-box; }
-      body { margin: 0; padding: 0; min-height: 100vh; }
+      body { margin: 0; padding: 0; min-height: 100vh; background: #f8fafc; color: #0f172a; line-height: 1.5; }
       a { text-decoration: none; color: inherit; }
       button { cursor: pointer; border: none; outline: none; }
-      input, textarea { outline: none; }
+      input, textarea, select { outline: none; font: inherit; }
+      img { max-width: 100%; height: auto; display: block; }
+      .hidden { display: none; }
+      .flex { display: flex; }
+      .inline-flex { display: inline-flex; }
+      .flex-col { flex-direction: column; }
+      .items-center { align-items: center; }
+      .justify-between { justify-content: space-between; }
+      .justify-center { justify-content: center; }
+      .grid { display: grid; gap: 1.5rem; }
+      .mx-auto { margin-left: auto; margin-right: auto; }
+      .w-full { width: 100%; }
+      .max-w-5xl { max-width: 64rem; }
+      .p-4 { padding: 1rem; }
+      .p-6 { padding: 1.5rem; }
+      .p-8 { padding: 2rem; }
+      .px-4 { padding-left: 1rem; padding-right: 1rem; }
+      .py-2 { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+      .py-8 { padding-top: 2rem; padding-bottom: 2rem; }
+      .rounded-xl { border-radius: 0.75rem; }
+      .rounded-2xl { border-radius: 1rem; }
+      .bg-white { background-color: #ffffff; }
+      .bg-slate-900 { background-color: #0f172a; color: #f8fafc; }
+      .bg-indigo-600 { background-color: #4f46e5; color: #ffffff; }
+      .text-white { color: #ffffff; }
+      .font-bold { font-weight: 700; }
+      .shadow-sm { box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05); }
     </style>
     """
     
@@ -202,7 +321,9 @@ def clean_and_enrich_code(raw_llm_code: str, title: str = "Live Generated App") 
           toast.style.border = '1px solid #374151';
         }
         
-        toast.innerHTML = '<span>' + message + '</span>';
+        const msgSpan = document.createElement('span');
+        msgSpan.textContent = String(message ?? '');
+        toast.appendChild(msgSpan);
         container.appendChild(toast);
         
         requestAnimationFrame(() => {
@@ -380,18 +501,27 @@ def clean_and_enrich_code(raw_llm_code: str, title: str = "Live Generated App") 
     elif not is_rtl and 'dir=' not in code:
         code = re.sub(r'<html([^>]*)>', r'<html\1 dir="ltr" lang="en">', code, count=1, flags=re.IGNORECASE)
         
+    head_injections = []
+    if "/* Fallback basics */" not in code:
+        head_injections.append(fallback_css)
     if "cdn.tailwindcss.com" not in code:
+        head_injections.append(tailwind_cdn)
+    if "unpkg.com/lucide" not in code:
+        head_injections.append(lucide_cdn)
+    if "fonts.googleapis.com/css2?family=Vazirmatn" not in code and "fonts.googleapis.com/css2?family=Inter" not in code:
+        head_injections.append(font_head)
+
+    if head_injections:
+        injection_block = "\n    ".join(head_injections)
         if "<head>" in code:
-            code = code.replace("<head>", f"<head>\n    {fallback_css}\n    {tailwind_cdn}\n    {lucide_cdn}\n    {font_head}")
+            code = code.replace("<head>", f"<head>\n    {injection_block}", 1)
         else:
-            code = f"{fallback_css}\n{tailwind_cdn}\n{lucide_cdn}\n{font_head}\n{code}"
-    else:
-        if "<head>" in code:
-            code = code.replace("<head>", f"<head>\n    {fallback_css}\n    {lucide_cdn}\n    {font_head}")
-            
-    if "</body>" in code:
-        code = code.replace("</body>", f"{toast_runtime}\n</body>")
-    else:
-        code = f"{code}\n{toast_runtime}"
+            code = f"{injection_block}\n{code}"
+
+    if "__app_toast_container" not in code:
+        if "</body>" in code:
+            code = code.replace("</body>", f"{toast_runtime}\n</body>", 1)
+        else:
+            code = f"{code}\n{toast_runtime}"
         
     return code

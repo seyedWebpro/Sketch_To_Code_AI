@@ -1,10 +1,14 @@
-import os
-import base64
+import re
 import json
-import httpx
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, AsyncIterator
 from config import get_api_key, DEFAULT_MODEL
-from core.code_cleaner import clean_and_enrich_code
+from core.code_cleaner import clean_and_enrich_code, convert_to_react_component, extract_html_code
+from core.providers import (
+    get_http_client,
+    close_http_client,
+    extract_gemini_text_safely,
+    resolve_provider,
+)
 
 SYSTEM_PROMPT = """You are an Elite Principal UI/UX Designer and Front-End Architect.
 Your task is to convert the provided hand-drawn paper sketch, wireframe, or whiteboard drawing into a stunning, production-grade, interactive, and responsive web application.
@@ -38,11 +42,27 @@ REFINEMENT_SYSTEM_PROMPT = """You are an Elite Principal Front-End Architect and
 You are given an existing HTML5 web application code and a user's refinement instruction.
 
 CRITICAL INSTRUCTIONS:
-1. Apply the user's requested modifications SURGICALLY to the existing code.
-2. PRESERVE all existing layouts, components, Tailwind classes, fonts, and interactive scripts that are not targeted by the instruction.
-3. If the page is in Persian or has dir="rtl", maintain Persian copy and RTL layout.
-4. Keep the code clean, modular, and responsive (Mobile-first, Flexbox/Grid).
-5. Output ONLY the complete updated HTML document inside ```html ... ```. Do NOT add any conversational explanation.
+1. For targeted edits (colors, text, adding/removing elements, spacing, layout tweaks), output ONLY one or more SEARCH/REPLACE blocks in this exact format:
+<<<<<<< SEARCH
+exact existing lines from the HTML
+=======
+updated replacement lines
+>>>>>>> REPLACE
+2. Keep SEARCH blocks minimal but unique enough to match exactly once in the existing code.
+3. PRESERVE all existing layouts, components, Tailwind classes, fonts, and interactive scripts that are not targeted by the instruction.
+4. If the page is in Persian or has dir="rtl", maintain Persian copy and RTL layout.
+5. Only output a full ```html ... ``` document if the user explicitly asks for a complete redesign. Do NOT add conversational explanations.
+"""
+
+REACT_EXPORT_SYSTEM_PROMPT = """You are a Senior React & Tailwind CSS Architect.
+Convert the provided HTML5 + Tailwind CSS + Vanilla JS page into a clean, production-ready React functional component.
+
+CRITICAL INSTRUCTIONS:
+1. Preserve all Tailwind CSS classes, RTL/LTR layout (`dir="rtl"` if present), and visual hierarchy.
+2. Convert interactive Vanilla JS (`<script>` event listeners, tabs, toggles, forms, modals) into idiomatic React `useState` and `useEffect` hooks.
+3. Strip out any internal runtime helpers (`__app_toast_container`, `__persistence_badge`, `localStorage` prototype polyfills).
+4. Use standard JSX (`className`, `htmlFor`, self-closing void tags, `onClick`, `onSubmit`, `onChange`).
+5. Output ONLY valid JSX/TSX code inside ```jsx ... ``` with `export default function <ComponentName>()`. No explanations.
 """
 
 def generate_offline_mock(title: str = "دموی تعاملی اسکچ زنده (حالت پیش‌نمایش)") -> str:
@@ -189,75 +209,91 @@ def apply_offline_mock_patch(current_html: str, instruction: str) -> str:
             
     return clean_and_enrich_code(patched)
 
-def extract_gemini_text_safely(data: Dict[str, Any]) -> Optional[str]:
-    """Safely extracts generated text from Gemini API response structure, guarding against blocked/empty candidates."""
-    candidates = data.get("candidates", [])
-    if not candidates:
+PATCH_BLOCK_REGEX = re.compile(
+    r'<<<<<<<\s*SEARCH\r?\n([\s\S]*?)\r?\n=======\r?\n([\s\S]*?)\r?\n>>>>>>>\s*REPLACE',
+    re.MULTILINE,
+)
+
+
+def apply_search_replace_patches(current_html: str, llm_output: str) -> Optional[str]:
+    """
+    Applies one or more <<<<<<< SEARCH ... ======= ... >>>>>>> REPLACE blocks to current_html.
+    Returns patched HTML if at least one patch matched cleanly, otherwise None.
+    """
+    blocks = PATCH_BLOCK_REGEX.findall(llm_output or "")
+    if not blocks:
         return None
-    candidate = candidates[0]
-    content = candidate.get("content", {})
-    parts = content.get("parts", [])
-    if not parts:
+
+    updated = current_html
+    applied_count = 0
+    for search_block, replace_block in blocks:
+        if search_block in updated:
+            updated = updated.replace(search_block, replace_block, 1)
+            applied_count += 1
+            continue
+
+        # Fallback: try trimmed match in case of leading/trailing blank lines
+        trimmed = search_block.strip()
+        if trimmed and trimmed in updated:
+            updated = updated.replace(trimmed, replace_block.strip(), 1)
+            applied_count += 1
+            continue
+
         return None
-    return parts[0].get("text")
+
+    return updated if applied_count > 0 else None
+
+
+def _resolve_refined_html(current_html: str, raw_output: str) -> Optional[str]:
+    """Resolves either surgical SEARCH/REPLACE patches or full HTML output."""
+    patched = apply_search_replace_patches(current_html, raw_output)
+    if patched is not None:
+        return clean_and_enrich_code(patched)
+
+    extracted = extract_html_code(raw_output)
+    if "<html" in extracted.lower() or "<div" in extracted.lower() or "<main" in extracted.lower():
+        return clean_and_enrich_code(extracted)
+
+    return None
+
 
 async def refine_existing_code(
     current_html: str,
     instruction: str,
-    model_name: Optional[str] = None
+    model_name: Optional[str] = None,
+    provider_name: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Surgically modifies existing HTML code based on a conversational instruction
-    without re-scanning or distorting unrelated components.
+    Surgically modifies existing HTML code using SEARCH/REPLACE patches
+    (with full-HTML and offline fallback) via the resolved Vision/LLM provider.
     """
-    api_key = get_api_key()
-    chosen_model = model_name or DEFAULT_MODEL
-    
-    if not api_key:
+    provider, chosen_model = resolve_provider(model_name, provider_name)
+
+    if not provider.has_credentials():
         cleaned_html = apply_offline_mock_patch(current_html, instruction)
         return {
             "html": cleaned_html,
             "model_used": "mock_patcher",
-            "message": f"تغییر «{instruction}» روی کد اعمال شد (حالت بدون کلید API)."
+            "message": f"تغییر «{instruction}» روی کد اعمال شد (حالت بدون کلید API).",
         }
 
+    user_prompt = f"Existing Code:\n```html\n{current_html}\n```\n\nUser Instruction:\n{instruction}"
+    full_prompt = f"{REFINEMENT_SYSTEM_PROMPT}\n\n{user_prompt}"
+
     try:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{chosen_model}:generateContent?key={api_key}"
-        user_prompt = f"Existing Code:\n```html\n{current_html}\n```\n\nUser Instruction:\n{instruction}"
-        
-        payload = {
-            "contents": [
-                {
-                    "parts": [
-                        {"text": f"{REFINEMENT_SYSTEM_PROMPT}\n\n{user_prompt}"}
-                    ]
-                }
-            ],
-            "generationConfig": {
-                "temperature": 0.1,
-                "maxOutputTokens": 8192
-            }
-        }
-        
-        async with httpx.AsyncClient(timeout=12.0) as client:
-            response = await client.post(url, json=payload)
-            if response.status_code == 200:
-                data = response.json()
-                raw_text = extract_gemini_text_safely(data)
-                if raw_text:
-                    cleaned_html = clean_and_enrich_code(raw_text)
-                    return {
-                        "html": cleaned_html,
-                        "model_used": chosen_model,
-                        "message": "کد با موفقیت اصلاح و به‌روزرسانی شد."
-                    }
-                    
-            # Fall back to offline smart patcher if external API call failed or was filtered
-            fallback_html = apply_offline_mock_patch(current_html, instruction)
+        raw_text = await provider.generate(
+            prompt=full_prompt,
+            model=chosen_model,
+            image_bytes=None,
+            temperature=0.1,
+            max_tokens=8192,
+        )
+        resolved = _resolve_refined_html(current_html, raw_text)
+        if resolved:
             return {
-                "html": fallback_html,
-                "model_used": "fallback_patcher",
-                "message": f"تغییر «{instruction}» اعمال شد (پشتیبان هوشمند آفلاین)."
+                "html": resolved,
+                "model_used": chosen_model,
+                "message": "کد با موفقیت اصلاح و به‌روزرسانی شد.",
             }
     except Exception as e:
         fallback_html = apply_offline_mock_patch(current_html, instruction)
@@ -265,98 +301,331 @@ async def refine_existing_code(
             "html": fallback_html,
             "model_used": "exception_fallback_patcher",
             "error": str(e),
-            "message": f"تغییر «{instruction}» اعمال شد."
+            "message": f"تغییر «{instruction}» اعمال شد.",
         }
+
+    fallback_html = apply_offline_mock_patch(current_html, instruction)
+    return {
+        "html": fallback_html,
+        "model_used": "fallback_patcher",
+        "message": f"تغییر «{instruction}» اعمال شد (پشتیبان هوشمند آفلاین).",
+    }
+
 
 async def generate_code_from_sketch(
     image_bytes: bytes,
     custom_instruction: str = "",
-    model_name: Optional[str] = None
+    model_name: Optional[str] = None,
+    provider_name: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Sends the preprocessed sketch image to Gemini Vision model with the optimized prompt.
-    Falls back gracefully if key is not configured or in case of transient quota issues.
+    Sends the preprocessed sketch image to the resolved Vision provider.
+    Falls back gracefully if credentials are missing or API calls fail.
     """
-    api_key = get_api_key()
-    chosen_model = model_name or DEFAULT_MODEL
-    
-    if not api_key:
+    provider, chosen_model = resolve_provider(model_name, provider_name)
+
+    if not provider.has_credentials():
         return {
             "html": generate_offline_mock(),
             "model_used": "mock_offline",
-            "message": "کلید API وارد نشده است. پیش‌نمایش آزمایشی هوشمند رندر شد."
+            "message": "کلید API وارد نشده است. پیش‌نمایش آزمایشی هوشمند رندر شد.",
         }
-        
-    b64_image = base64.b64encode(image_bytes).decode("utf-8")
-    
+
     user_prompt = "Convert this paper sketch/wireframe into clean, responsive HTML5 + Tailwind CSS + interactive JS."
     if custom_instruction:
         user_prompt += f"\nAdditional User Instructions: {custom_instruction}"
-        
-    # Attempt 1: Direct Gemini REST API via httpx (guaranteed to work across all environments)
-    try:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{chosen_model}:generateContent?key={api_key}"
-        
-        payload = {
-            "contents": [
-                {
-                    "parts": [
-                        {"text": f"{SYSTEM_PROMPT}\n\n{user_prompt}"},
-                        {
-                            "inline_data": {
-                                "mime_type": "image/jpeg",
-                                "data": b64_image
-                            }
-                        }
-                    ]
-                }
-            ],
-            "generationConfig": {
-                "temperature": 0.2,
-                "maxOutputTokens": 8192
+    full_prompt = f"{SYSTEM_PROMPT}\n\n{user_prompt}"
+
+    models_to_try = [chosen_model]
+    if provider.name == "gemini" and chosen_model != "gemini-1.5-flash":
+        models_to_try.append("gemini-1.5-flash")
+
+    last_error = ""
+    for candidate_model in models_to_try:
+        try:
+            raw_text = await provider.generate(
+                prompt=full_prompt,
+                model=candidate_model,
+                image_bytes=image_bytes,
+                temperature=0.2,
+                max_tokens=8192,
+            )
+            cleaned_html = clean_and_enrich_code(raw_text)
+            msg = (
+                "کد با موفقیت توسط جمینای تولید و رندر شد."
+                if candidate_model == chosen_model
+                else "کد با مدل جایگزین Gemini 1.5 Flash تولید شد."
+            )
+            return {
+                "html": cleaned_html,
+                "model_used": candidate_model,
+                "message": msg,
             }
-        }
-        
-        async with httpx.AsyncClient(timeout=12.0) as client:
-            response = await client.post(url, json=payload)
-            
-            if response.status_code == 200:
-                data = response.json()
-                raw_text = extract_gemini_text_safely(data)
-                if raw_text:
-                    cleaned_html = clean_and_enrich_code(raw_text)
-                    return {
-                        "html": cleaned_html,
-                        "model_used": chosen_model,
-                        "message": "کد با موفقیت توسط جمینای تولید و رندر شد."
-                    }
-            
-            error_msg = response.text if response.status_code != 200 else "Empty or filtered model response"
-            # If chosen model is gemini-2.0-flash and failed, try gemini-1.5-flash as fallback
-            if chosen_model != "gemini-1.5-flash":
-                fallback_url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={api_key}"
-                fallback_res = await client.post(fallback_url, json=payload)
-                if fallback_res.status_code == 200:
-                    fb_data = fallback_res.json()
-                    raw_text = extract_gemini_text_safely(fb_data)
-                    if raw_text:
-                        cleaned_html = clean_and_enrich_code(raw_text)
-                        return {
-                            "html": cleaned_html,
-                            "model_used": "gemini-1.5-flash",
-                            "message": "کد با مدل جایگزین Gemini 1.5 Flash تولید شد."
-                        }
-                return {
-                    "html": generate_offline_mock(),
-                    "model_used": "fallback_on_error",
-                    "error": f"API Error ({response.status_code}): {error_msg[:120]}",
-                    "message": "خطا در برقراری ارتباط با API جمینای. پیش‌نمایش آزمایشی نمایش داده شد."
-                }
-                
-    except Exception as e:
-        return {
+        except Exception as e:
+            last_error = str(e)
+
+    return {
+        "html": generate_offline_mock(),
+        "model_used": "fallback_on_error",
+        "error": last_error[:160],
+        "message": "خطا در برقراری ارتباط با API هوش مصنوعی. پیش‌نمایش آزمایشی نمایش داده شد.",
+    }
+
+
+async def stream_code_from_sketch(
+    image_bytes: bytes,
+    custom_instruction: str = "",
+    model_name: Optional[str] = None,
+    provider_name: Optional[str] = None,
+) -> AsyncIterator[Dict[str, Any]]:
+    """
+    Streams generated HTML code chunks from the resolved Vision provider,
+    then yields the final cleaned & enriched HTML document.
+    """
+    provider, chosen_model = resolve_provider(model_name, provider_name)
+
+    if not provider.has_credentials():
+        yield {
+            "type": "done",
             "html": generate_offline_mock(),
-            "model_used": "fallback_on_exception",
-            "error": str(e),
-            "message": f"خطا در پردازش تصویر: {str(e)}"
+            "model_used": "mock_offline",
+            "message": "کلید API وارد نشده است. پیش‌نمایش آزمایشی هوشمند رندر شد.",
         }
+        return
+
+    user_prompt = "Convert this paper sketch/wireframe into clean, responsive HTML5 + Tailwind CSS + interactive JS."
+    if custom_instruction:
+        user_prompt += f"\nAdditional User Instructions: {custom_instruction}"
+    full_prompt = f"{SYSTEM_PROMPT}\n\n{user_prompt}"
+
+    models_to_try = [chosen_model]
+    if provider.name == "gemini" and chosen_model != "gemini-1.5-flash":
+        models_to_try.append("gemini-1.5-flash")
+
+    last_error = ""
+    for candidate_model in models_to_try:
+        chunks = []
+        total_chars = 0
+        try:
+            async for delta in provider.stream(
+                prompt=full_prompt,
+                model=candidate_model,
+                image_bytes=image_bytes,
+                temperature=0.2,
+                max_tokens=8192,
+            ):
+                chunks.append(delta)
+                total_chars += len(delta)
+                yield {"type": "chunk", "text": delta, "chars": total_chars}
+
+            full_raw = "".join(chunks)
+            if full_raw.strip():
+                cleaned_html = clean_and_enrich_code(full_raw)
+                msg = (
+                    "کد با موفقیت توسط جمینای تولید و رندر شد."
+                    if candidate_model == chosen_model
+                    else "کد با مدل جایگزین Gemini 1.5 Flash تولید شد."
+                )
+                yield {
+                    "type": "done",
+                    "html": cleaned_html,
+                    "model_used": candidate_model,
+                    "message": msg,
+                }
+                return
+            last_error = "Empty or filtered model response"
+        except Exception as e:
+            last_error = str(e)
+
+    yield {
+        "type": "done",
+        "html": generate_offline_mock(),
+        "model_used": "fallback_on_error",
+        "error": last_error[:160],
+        "message": "خطا در برقراری ارتباط با API هوش مصنوعی. پیش‌نمایش آزمایشی نمایش داده شد.",
+    }
+
+
+async def stream_refine_existing_code(
+    current_html: str,
+    instruction: str,
+    model_name: Optional[str] = None,
+    provider_name: Optional[str] = None,
+) -> AsyncIterator[Dict[str, Any]]:
+    """
+    Streams surgical SEARCH/REPLACE patch chunks from the resolved provider,
+    applies them to current_html, and yields the final cleaned HTML.
+    """
+    provider, chosen_model = resolve_provider(model_name, provider_name)
+
+    if not provider.has_credentials():
+        yield {
+            "type": "done",
+            "html": apply_offline_mock_patch(current_html, instruction),
+            "model_used": "mock_patcher",
+            "message": f"تغییر «{instruction}» اعمال شد (حالت بدون کلید API).",
+        }
+        return
+
+    user_prompt = f"Existing Code:\n```html\n{current_html}\n```\n\nUser Instruction:\n{instruction}"
+    full_prompt = f"{REFINEMENT_SYSTEM_PROMPT}\n\n{user_prompt}"
+
+    chunks = []
+    total_chars = 0
+    try:
+        async for delta in provider.stream(
+            prompt=full_prompt,
+            model=chosen_model,
+            image_bytes=None,
+            temperature=0.1,
+            max_tokens=8192,
+        ):
+            chunks.append(delta)
+            total_chars += len(delta)
+            yield {"type": "chunk", "text": delta, "chars": total_chars}
+
+        full_raw = "".join(chunks)
+        resolved = _resolve_refined_html(current_html, full_raw)
+        if resolved:
+            yield {
+                "type": "done",
+                "html": resolved,
+                "model_used": chosen_model,
+                "message": "کد با موفقیت اصلاح و به‌روزرسانی شد.",
+            }
+            return
+    except Exception:
+        pass
+
+    yield {
+        "type": "done",
+        "html": apply_offline_mock_patch(current_html, instruction),
+        "model_used": "fallback_patcher",
+        "message": f"تغییر «{instruction}» اعمال شد (پشتیبان هوشمند آفلاین).",
+    }
+
+
+BLUEPRINT_SYSTEM_PROMPT = """You are a Senior UI/UX Information Architect.
+Analyze the provided wireframe sketch and extract a structured JSON layout blueprint BEFORE code generation.
+Output ONLY valid JSON matching this schema:
+{
+  "page_title": "string",
+  "direction": "rtl" | "ltr",
+  "theme": "light" | "dark",
+  "sections": [
+    {
+      "id": "string",
+      "type": "navbar" | "hero" | "grid" | "form" | "table" | "sidebar" | "footer" | "cards",
+      "title": "string",
+      "columns": 1,
+      "items": ["short label or control description"]
+    }
+  ]
+}
+"""
+
+
+def _extract_json_block(raw_text: str) -> Optional[Dict[str, Any]]:
+    """Extracts a JSON object from raw LLM text or markdown code fence."""
+    text = (raw_text or "").strip()
+    fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", text, re.IGNORECASE)
+    if fence:
+        text = fence.group(1).strip()
+    start = text.find("{")
+    end = text.rfind("}")
+    if start == -1 or end == -1 or end <= start:
+        return None
+    try:
+        parsed = json.loads(text[start : end + 1])
+        return parsed if isinstance(parsed, dict) else None
+    except json.JSONDecodeError:
+        return None
+
+
+async def extract_layout_blueprint(
+    image_bytes: bytes,
+    custom_instruction: str = "",
+    model_name: Optional[str] = None,
+    provider_name: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Stage 1 of two-stage generation: extracts a structured JSON layout blueprint
+    from the sketch image, with deterministic offline fallback when no key is set.
+    """
+    provider, chosen_model = resolve_provider(model_name, provider_name)
+    fallback_blueprint = {
+        "page_title": "اسکچ رابط کاربری",
+        "direction": "rtl",
+        "theme": "light",
+        "sections": [
+            {"id": "header", "type": "navbar", "title": "نوار ناوبری", "columns": 1, "items": ["لوگو", "منو", "دکمه ورود"]},
+            {"id": "main", "type": "hero", "title": "بخش اصلی", "columns": 2, "items": ["عنوان", "توضیحات", "تصویر"]},
+            {"id": "actions", "type": "form", "title": "فرم تعاملی", "columns": 1, "items": ["فیلد ورودی", "دکمه ثبت"]},
+        ],
+    }
+
+    if not provider.has_credentials():
+        return {"blueprint": fallback_blueprint, "model_used": "mock_blueprint"}
+
+    prompt = BLUEPRINT_SYSTEM_PROMPT
+    if custom_instruction:
+        prompt += f"\nAdditional context: {custom_instruction}"
+
+    try:
+        raw = await provider.generate(
+            prompt=prompt,
+            model=chosen_model,
+            image_bytes=image_bytes,
+            temperature=0.1,
+            max_tokens=2048,
+        )
+        parsed = _extract_json_block(raw)
+        if parsed and "sections" in parsed:
+            return {"blueprint": parsed, "model_used": chosen_model}
+    except Exception:
+        pass
+
+    return {"blueprint": fallback_blueprint, "model_used": "fallback_blueprint"}
+
+
+async def generate_react_component_from_html(
+    html_code: str,
+    component_name: str = "LiveSketchApp",
+    model_name: Optional[str] = None,
+    provider_name: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Converts HTML + Vanilla JS into an idiomatic React functional component with hooks
+    when an AI provider is configured, falling back to deterministic JSX conversion otherwise.
+    """
+    provider, chosen_model = resolve_provider(model_name, provider_name)
+    if not provider.has_credentials():
+        return {
+            "jsx": convert_to_react_component(html_code, component_name=component_name),
+            "mode": "deterministic",
+        }
+
+    prompt = (
+        f"{REACT_EXPORT_SYSTEM_PROMPT}\n\n"
+        f"Target Component Name: {component_name}\n\n"
+        f"Source HTML:\n```html\n{html_code}\n```"
+    )
+    try:
+        raw_jsx = await provider.generate(
+            prompt=prompt,
+            model=chosen_model,
+            image_bytes=None,
+            temperature=0.1,
+            max_tokens=8192,
+        )
+        match = re.search(r"```(?:jsx|tsx|javascript|js)?\s*([\s\S]*?)```", raw_jsx, re.IGNORECASE)
+        extracted = match.group(1).strip() if match else raw_jsx.strip()
+        if "export default function" in extracted or "return (" in extracted:
+            return {"jsx": extracted, "mode": "ai"}
+    except Exception:
+        pass
+
+    return {
+        "jsx": convert_to_react_component(html_code, component_name=component_name),
+        "mode": "deterministic",
+    }

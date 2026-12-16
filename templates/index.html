@@ -109,6 +109,7 @@
             <div id="webcamContainer" class="relative rounded-2xl overflow-hidden bg-slate-950 border border-slate-800 aspect-video flex items-center justify-center group shadow-xl">
                 <!-- Video Element -->
                 <video id="webcamVideo" autoplay playsinline muted class="w-full h-full object-cover"></video>
+                <canvas id="webcamOverlayCanvas" class="absolute inset-0 w-full h-full pointer-events-none z-10"></canvas>
                 
                 <!-- Countdown Overlay for Anti-shake -->
                 <div id="countdownOverlay" class="absolute inset-0 bg-slate-950/75 backdrop-blur-sm flex flex-col items-center justify-center hidden z-20">
@@ -490,8 +491,8 @@
         <span id="toastMessage">عملیات با موفقیت انجام شد</span>
     </div>
 
-    <!-- Application JavaScript -->
-    <script src="/static/js/main.js"></script>
+    <!-- Application JavaScript (ES Modules) -->
+    <script type="module" src="/static/js/main.js"></script>
     <script>
         lucide.createIcons();
     </script>

@@ -7,7 +7,7 @@ from playwright.async_api import async_playwright, expect
 BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE_DIR))
 
-APP_URL = "http://127.0.0.1:8080"
+APP_URL = os.getenv("APP_URL", "http://127.0.0.1:8080")
 SCREENSHOT_DIR = BASE_DIR / "tests" / "screenshots"
 SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -23,6 +23,8 @@ async def run_e2e_tests():
             locale="fa-IR"
         )
         page = await context.new_page()
+        page_errors = []
+        page.on("pageerror", lambda err: page_errors.append(str(err)))
 
         # ----------------------------------------------------
         # TEST 1: Page Navigation and Initial Element Check
@@ -83,7 +85,10 @@ async def run_e2e_tests():
         react_text = await page.input_value("#rawCodeTextarea")
         assert "export default function" in react_text
         assert "import React" in react_text
-        print("  ✓ React JSX modular component generated and displayed")
+        assert "class=" not in react_text, "Raw HTML class= must be converted to className="
+        assert "onclick=" not in react_text, "Raw HTML onclick= must be converted to onClick="
+        assert "onClick={" in react_text, "Interactive onclick handlers must become JSX onClick functions"
+        print("  ✓ React JSX modular component generated and displayed (valid JSX events & className)")
 
         # ----------------------------------------------------
         # TEST 4: Live Code Editing and Instant Sync
@@ -191,9 +196,12 @@ async def run_e2e_tests():
         await expect(page.locator("#refinePromptInput")).to_be_visible()
         await expect(page.locator("#btnSendRefinement")).to_be_visible()
 
-        # Type refinement instruction
+        # Type refinement instruction and verify /api/refine/stream SSE call
         await page.fill("#refinePromptInput", "یک دکمه آبی جدید به فرم اضافه کن")
-        await page.click("#btnSendRefinement")
+        async with page.expect_response(lambda r: "/api/refine/stream" in r.url and r.status == 200, timeout=20000) as refine_res_info:
+            await page.click("#btnSendRefinement")
+        refine_res = await refine_res_info.value
+        assert "text/event-stream" in refine_res.headers.get("content-type", ""), f"Expected SSE, got: {refine_res.headers}"
         
         # Wait for loading overlay
         await page.wait_for_selector("#loadingOverlay", state="hidden", timeout=15000)
@@ -296,21 +304,111 @@ async def run_e2e_tests():
         await page.mouse.move(cx + 340, cy + 90)
         await page.mouse.up()
 
-        # Convert Digital Canvas drawing to live software
-        async with page.expect_response(lambda r: "/api/convert" in r.url and r.status == 200, timeout=20000):
+        # Convert Digital Canvas drawing to live software via /api/convert/stream
+        async with page.expect_response(lambda r: "/api/convert/stream" in r.url and r.status == 200, timeout=20000) as conv_res_info:
             await page.click("#btnCaptureAndConvert")
+        conv_res = await conv_res_info.value
+        assert "text/event-stream" in conv_res.headers.get("content-type", ""), f"Expected SSE, got: {conv_res.headers}"
         await page.wait_for_selector("#loadingOverlay", state="hidden", timeout=15000)
 
         # Verify OpenCV inspection drawer shows Digital Clean Mode badge
         await expect(page.locator("#cvInspectionDrawer")).to_be_visible()
         cv_badge_text = await page.text_content("#cvStatusBadge")
         assert "دیجیتال" in cv_badge_text, f"Expected digital badge, got: {cv_badge_text}"
-        print(f"  ✓ Digital Canvas converted to live app ({cv_badge_text})")
+        print(f"  ✓ Digital Canvas converted to live app via SSE ({cv_badge_text})")
+
+        # ----------------------------------------------------
+        # TEST 14B: File Upload + SSE Conversion + XSS Toast Guard
+        # ----------------------------------------------------
+        print("▶ Test 14B: Testing File Upload SSE conversion & XSS-safe showToast...")
+        await page.click("#tabUpload")
+        await page.set_input_files("#fileInput", str(BASE_DIR / "static" / "samples" / "sample_form.png"))
+        await expect(page.locator("#uploadPreviewWrapper")).to_be_visible()
+        async with page.expect_response(lambda r: "/api/convert/stream" in r.url and r.status == 200, timeout=20000):
+            await page.click("#btnCaptureAndConvert")
+        await page.wait_for_selector("#loadingOverlay", state="hidden", timeout=15000)
+
+        # Verify XSS payload in iframe showToast does not execute
+        iframe_loc = page.frame_locator("#liveFrame")
+        await iframe_loc.locator("body").evaluate("""() => {
+            window.__xss_triggered = false;
+            window.showToast('<img src=x onerror="window.__xss_triggered=true">', 'info');
+        }""")
+        await page.wait_for_timeout(150)
+        xss_triggered = await iframe_loc.locator("body").evaluate("() => Boolean(window.__xss_triggered)")
+        assert not xss_triggered, "XSS payload must not execute inside showToast"
+        print("  ✓ File upload SSE conversion & XSS-safe showToast verified")
+
+        # ----------------------------------------------------
+        # TEST 14C: React Export API (styles, comments, onclick, useEffect)
+        # ----------------------------------------------------
+        print("▶ Test 14C: Testing /api/export-react JSX fidelity...")
+        export_res = await page.request.post(
+            f"{APP_URL}/api/export-react",
+            data={
+                "component_name": "E2EWidget",
+                "html": '<body><!-- widget --><div style="color: red; font-size: 14px" class="p-4"><button onclick="alert(1)">Go</button></div><script>console.log("mounted");</script></body>',
+            },
+        )
+        assert export_res.status == 200
+        export_json = await export_res.json()
+        jsx_out = export_json["jsx"]
+        assert "export default function E2EWidget()" in jsx_out
+        assert "{/* widget */}" in jsx_out
+        assert "style={{ color: 'red', fontSize: '14px' }}" in jsx_out
+        assert "onClick={() => { alert(1) }}" in jsx_out
+        assert "useEffect" in jsx_out
+        print("  ✓ /api/export-react JSX fidelity (styles, comments, onClick, useEffect) verified")
+
+        # ----------------------------------------------------
+        # TEST 14D: Priority 3 (Webcam Overlay Canvas, /api/detect-preview & /api/blueprint)
+        # ----------------------------------------------------
+        print("▶ Test 14D: Testing Priority 3 (Live Contour Overlay, /api/detect-preview & /api/blueprint)...")
+        assert await page.locator("#webcamOverlayCanvas").count() == 1, "Webcam overlay canvas must exist"
+        with open(BASE_DIR / "static" / "samples" / "sample_landing.png", "rb") as sf:
+            sample_png = sf.read()
+        dp_res = await page.request.post(
+            f"{APP_URL}/api/detect-preview",
+            multipart={"file": {"name": "landing.png", "mimeType": "image/png", "buffer": sample_png}},
+        )
+        assert dp_res.status == 200
+        dp_json = await dp_res.json()
+        assert dp_json["success"] is True and "sharpness" in dp_json
+
+        bp_res = await page.request.post(
+            f"{APP_URL}/api/blueprint",
+            multipart={"file": {"name": "landing.png", "mimeType": "image/png", "buffer": sample_png}},
+        )
+        assert bp_res.status == 200
+        bp_json = await bp_res.json()
+        assert bp_json["success"] is True and len(bp_json["blueprint"]["sections"]) > 0
+
+        # Stage 2: pass extracted blueprint into /api/convert/stream
+        import json as _json
+        stage2_res = await page.request.post(
+            f"{APP_URL}/api/convert/stream",
+            multipart={
+                "file": {"name": "landing.png", "mimeType": "image/png", "buffer": sample_png},
+                "mode": "digital",
+                "blueprint": _json.dumps(bp_json["blueprint"], ensure_ascii=False),
+            },
+        )
+        assert stage2_res.status == 200
+        stage2_body = await stage2_res.text()
+        assert '"type": "done"' in stage2_body
+        print("  ✓ Priority 3 (/api/detect-preview, two-stage /api/blueprint -> /api/convert/stream & webcamOverlayCanvas) verified")
 
         # ----------------------------------------------------
         # TEST 15: Regression Checks (Console 0 errors, Mobile Layout, Spacebar Modal Guard, React Subtab Sync)
         # ----------------------------------------------------
         print("▶ Test 15: Running QA regression checks...")
+        assert len(page_errors) == 0, f"Uncaught page errors detected: {page_errors}"
+        es_module_ok = await page.evaluate("""() => Boolean(
+            document.querySelector('script[type="module"][src="/static/js/main.js"]') &&
+            typeof window.state === 'object' &&
+            window.state !== null
+        )""")
+        assert es_module_ok, "ES module entrypoint and window.state must be active"
         await page.click("#btnOpenApiModal")
         await page.keyboard.press("Space")
         await page.wait_for_timeout(200)

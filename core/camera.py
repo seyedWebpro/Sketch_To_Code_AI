@@ -62,76 +62,120 @@ def four_point_transform(image: np.ndarray, pts: np.ndarray) -> np.ndarray:
         # Fall back to original image if transform matrix is singular or invalid
         return image
 
-def detect_paper_contour(image: np.ndarray) -> Optional[np.ndarray]:
-    """
-    Detects the 4-point quadrilateral contour representing the sheet of paper
-    in the camera view, with border padding for edge-touching paper detection.
-    """
-    orig_h, orig_w = image.shape[:2]
-    if orig_h < 20 or orig_w < 20:
-        return None
-        
-    # Scale down for faster and more consistent edge detection
-    target_width = 800.0
-    scale = target_width / max(orig_w, 1)
-    new_w = int(orig_w * scale)
-    new_h = int(orig_h * scale)
-    resized = cv2.resize(image, (new_w, new_h), interpolation=cv2.INTER_AREA)
-    
-    # Add border padding so papers touching the edge can still be closed as contours
-    pad = 12
-    bordered = cv2.copyMakeBorder(resized, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=[0, 0, 0])
-    
-    # Convert to grayscale
-    gray = cv2.cvtColor(bordered, cv2.COLOR_BGR2GRAY)
-    
-    # Bilateral filter to smooth flat paper texture while preserving sharp pencil/marker lines
-    blurred = cv2.bilateralFilter(gray, 7, 50, 50)
-    
-    # Multi-threshold Canny edge detection
-    edged = cv2.Canny(blurred, 30, 140)
-    
-    # Dilate edges slightly to close small gaps in the paper boundary
-    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
-    dilated = cv2.dilate(edged, kernel, iterations=1)
-    
-    # Find contours
-    contours, _ = cv2.findContours(dilated, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
-    # Sort contours by area descending
+def _find_quad_in_edges(
+    edge_map: np.ndarray,
+    total_area: int,
+    pad: int,
+    scale: float,
+    orig_w: int,
+    orig_h: int,
+) -> Optional[np.ndarray]:
+    """Extracts the largest valid 4-point convex paper quadrilateral from a binary edge map."""
+    contours, _ = cv2.findContours(edge_map, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
     contours = sorted(contours, key=cv2.contourArea, reverse=True)[:8]
-    
-    total_area = (new_w + 2 * pad) * (new_h + 2 * pad)
-    
+
     for c in contours:
         area = cv2.contourArea(c)
-        # Paper must occupy at least 12% of the frame
         if area < (total_area * 0.12):
             continue
-            
+
         peri = cv2.arcLength(c, True)
         approx = cv2.approxPolyDP(c, 0.025 * peri, True)
-        
-        # Check if it has 4 points and is convex (no self-intersection)
+
         if len(approx) == 4 and cv2.isContourConvex(approx):
             pts = approx.reshape(4, 2).astype("float32")
-            # Subtract padding
             pts[:, 0] -= pad
             pts[:, 1] -= pad
-            
-            # Check aspect ratio
+
             rect = order_points(pts)
             w = np.linalg.norm(rect[1] - rect[0])
             h = np.linalg.norm(rect[3] - rect[0])
             aspect_ratio = w / max(h, 1.0)
             if 0.25 <= aspect_ratio <= 4.0:
-                # Scale coordinates back to original image size
                 pts = pts / scale
-                # Clip to original image boundaries
                 pts[:, 0] = np.clip(pts[:, 0], 0, orig_w - 1)
                 pts[:, 1] = np.clip(pts[:, 1], 0, orig_h - 1)
                 return pts
-                
     return None
+
+
+def detect_paper_contour(image: np.ndarray) -> Optional[np.ndarray]:
+    """
+    Detects the 4-point quadrilateral contour representing the sheet of paper
+    in the camera view using multi-strategy edge detection (Canny + Adaptive Threshold fallback).
+    """
+    orig_h, orig_w = image.shape[:2]
+    if orig_h < 20 or orig_w < 20:
+        return None
+
+    target_width = 800.0
+    scale = target_width / max(orig_w, 1)
+    new_w = max(1, int(orig_w * scale))
+    new_h = max(1, int(orig_h * scale))
+    resized = cv2.resize(image, (new_w, new_h), interpolation=cv2.INTER_AREA)
+
+    pad = 12
+    bordered = cv2.copyMakeBorder(resized, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=[0, 0, 0])
+    gray = cv2.cvtColor(bordered, cv2.COLOR_BGR2GRAY)
+    total_area = (new_w + 2 * pad) * (new_h + 2 * pad)
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
+
+    # Strategy 1: Bilateral filter + Canny edge detection
+    blurred = cv2.bilateralFilter(gray, 7, 50, 50)
+    edged = cv2.Canny(blurred, 30, 140)
+    dilated = cv2.dilate(edged, kernel, iterations=1)
+    pts = _find_quad_in_edges(dilated, total_area, pad, scale, orig_w, orig_h)
+    if pts is not None:
+        return pts
+
+    # Strategy 2: Adaptive Threshold + Morphological Close for low-contrast / uneven lighting
+    g_blur = cv2.GaussianBlur(gray, (5, 5), 0)
+    thresh = cv2.adaptiveThreshold(
+        g_blur, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 15, 4
+    )
+    closed = cv2.morphologyEx(thresh, cv2.MORPH_CLOSE, kernel, iterations=2)
+    return _find_quad_in_edges(closed, total_area, pad, scale, orig_w, orig_h)
+
+
+def resize_for_vision_llm(image: np.ndarray, max_dim: int = 1536) -> np.ndarray:
+    """
+    Downscales high-resolution images so the longest edge is at most max_dim pixels,
+    reducing upload payload and Vision LLM latency while keeping wireframe lines sharp.
+    """
+    h, w = image.shape[:2]
+    longest = max(h, w)
+    if max_dim <= 0 or longest <= max_dim or longest == 0:
+        return image
+    scale = max_dim / float(longest)
+    new_w = max(1, int(round(w * scale)))
+    new_h = max(1, int(round(h * scale)))
+    return cv2.resize(image, (new_w, new_h), interpolation=cv2.INTER_AREA)
+
+
+def detect_paper_preview(image_bytes: bytes) -> Dict[str, Any]:
+    """
+    Lightweight preview helper for live webcam overlay: returns normalized [0..1]
+    4-point paper polygon and frame sharpness without full shadow-removal processing.
+    """
+    nparr = np.frombuffer(image_bytes, np.uint8)
+    image = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+    if image is None:
+        raise ValueError("Could not decode image from provided bytes.")
+
+    h, w = image.shape[:2]
+    sharpness = compute_image_sharpness(image)
+    pts = detect_paper_contour(image)
+    polygon = []
+    if pts is not None and w > 0 and h > 0:
+        ordered = order_points(pts)
+        polygon = [[round(float(x) / w, 4), round(float(y) / h, 4)] for x, y in ordered]
+
+    return {
+        "detected": pts is not None,
+        "polygon": polygon,
+        "sharpness": round(sharpness, 1),
+        "is_blurry": sharpness < 70.0,
+    }
 
 def compute_image_sharpness(image: np.ndarray) -> float:
     """
@@ -220,7 +264,9 @@ def process_sketch_pipeline(image_bytes: bytes, input_mode: str = "paper") -> Di
 
     if input_mode == "digital":
         sharpness_score = compute_image_sharpness(image)
-        success, buffer = cv2.imencode(".jpg", image, [int(cv2.IMWRITE_JPEG_QUALITY), 96])
+        resized_digital = resize_for_vision_llm(image)
+        dig_h, dig_w = resized_digital.shape[:2]
+        success, buffer = cv2.imencode(".jpg", resized_digital, [int(cv2.IMWRITE_JPEG_QUALITY), 96])
         if not success:
             raise RuntimeError("Failed to encode digital image to JPEG.")
         return {
@@ -230,7 +276,7 @@ def process_sketch_pipeline(image_bytes: bytes, input_mode: str = "paper") -> Di
             "sharpness_score": round(sharpness_score, 1),
             "is_blurry": False,
             "original_shape": {"width": orig_w, "height": orig_h},
-            "processed_shape": {"width": orig_w, "height": orig_h}
+            "processed_shape": {"width": dig_w, "height": dig_h}
         }
         
     # Detect paper
@@ -247,8 +293,9 @@ def process_sketch_pipeline(image_bytes: bytes, input_mode: str = "paper") -> Di
     sharpness_score = compute_image_sharpness(warped)
     is_blurry = sharpness_score < 70.0
 
-    # Apply shadow elimination and contrast enhancement
+    # Apply shadow elimination, contrast enhancement, and smart LLM resizing
     processed = remove_shadows_and_enhance(warped)
+    processed = resize_for_vision_llm(processed)
     
     # Encode processed image to JPEG
     success, buffer = cv2.imencode(".jpg", processed, [int(cv2.IMWRITE_JPEG_QUALITY), 94])
